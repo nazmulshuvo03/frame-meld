@@ -4,18 +4,18 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from framemeld.cast.generation import (
+from jhalmo.cast.generation import (
     CHARACTERS_JSON_SCHEMA,
     apply_characters,
     parse_characters,
     sheet_prompt,
 )
-from framemeld.melds import service as melds_service
-from framemeld.models.cast import MAX_CHARACTERS, Character, CharacterRole
-from framemeld.models.meld import Meld, MeldStage
-from framemeld.models.script import ArtifactState
-from framemeld.models.user import User
-from framemeld.providers.base import ProviderResponseError
+from jhalmo.models.cast import MAX_CHARACTERS, Character, CharacterRole
+from jhalmo.models.project import Project, ProjectStage
+from jhalmo.models.script import ArtifactState
+from jhalmo.models.user import User
+from jhalmo.projects import service as projects_service
+from jhalmo.providers.base import ProviderResponseError
 
 
 def _payload(count: int = 2) -> str:
@@ -91,16 +91,16 @@ def test_the_sheet_prompt_uses_appearance_and_not_description():
     assert "SECRET-PLOT-DETAIL" not in prompt
 
 
-async def _meld(db):
+async def _project(db):
     user = User(email=f"{uuid.uuid4()}@example.com", password_hash="x")
     db.add(user)
     await db.flush()
-    return await melds_service.create_meld(db, user.id, "T")
+    return await projects_service.create_project(db, user.id, "T")
 
 
 async def test_applying_a_cast_persists_it_and_advances_the_stage(db):
-    meld = await _meld(db)
-    count = await apply_characters(db, meld, parse_characters(_payload(3)), "b" * 64)
+    project = await _project(db)
+    count = await apply_characters(db, project, parse_characters(_payload(3)), "b" * 64)
     db.expire_all()
 
     stored = (await db.execute(select(Character).order_by(Character.order_index))).scalars().all()
@@ -110,13 +110,13 @@ async def test_applying_a_cast_persists_it_and_advances_the_stage(db):
     assert all(c.content_hash for c in stored)
     # Re-read rather than touching the expired instance: a refresh on an
     # expired attribute would be sync IO inside an async session.
-    assert (await db.execute(select(Meld))).scalar_one().stage is MeldStage.CAST
+    assert (await db.execute(select(Project))).scalar_one().stage is ProjectStage.CAST
 
 
 async def test_regenerating_replaces_rather_than_appends(db):
-    meld = await _meld(db)
-    await apply_characters(db, meld, parse_characters(_payload(3)), "b" * 64)
-    await apply_characters(db, meld, parse_characters(_payload(2)), "c" * 64)
+    project = await _project(db)
+    await apply_characters(db, project, parse_characters(_payload(3)), "b" * 64)
+    await apply_characters(db, project, parse_characters(_payload(2)), "c" * 64)
     db.expire_all()
 
     assert len((await db.execute(select(Character))).scalars().all()) == 2

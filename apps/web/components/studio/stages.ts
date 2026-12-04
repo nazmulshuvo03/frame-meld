@@ -1,6 +1,6 @@
 export type StageId = "story" | "script" | "cast" | "shots" | "film";
 
-/** The five pages of a Meld, in the order the work happens. One list, read
+/** The five pages of a Project, in the order the work happens. One list, read
  *  by the sidebar's pipeline, the Back/Next footer and each page's "Step n of
  *  05", so the three cannot disagree about what comes next. */
 export const STAGES: { id: StageId; label: string }[] = [
@@ -21,14 +21,14 @@ export function stageNumber(id: StageId): string {
 }
 
 /** The stage a pathname is on. Anything unrecognised reads as the first,
- *  which is also where a bare `/meld/:id` is sent. */
+ *  which is also where a bare `/project/:id` is sent. */
 export function stageFromPath(pathname: string | null): StageId {
   const last = (pathname ?? "").split("/").filter(Boolean).pop();
   return STAGES.find((stage) => stage.id === last)?.id ?? "story";
 }
 
-export function stageHref(meldId: string, id: StageId): string {
-  return `/meld/${meldId}/${id}`;
+export function stageHref(projectId: string, id: StageId): string {
+  return `/project/${projectId}/${id}`;
 }
 
 /** Seconds as `1:07`-style timecode. A film's length is read in minutes and

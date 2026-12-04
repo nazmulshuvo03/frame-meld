@@ -19,11 +19,11 @@ COPY alembic.ini ./
 
 # Non-root. The only thing this process writes is STORAGE_LOCAL_ROOT, which
 # in any real deployment is object storage rather than a path in the image.
-RUN useradd --create-home --uid 10001 framemeld \
-    && mkdir -p /var/framemeld/assets \
-    && chown -R framemeld:framemeld /var/framemeld
-USER framemeld
-ENV STORAGE_LOCAL_ROOT=/var/framemeld/assets
+RUN useradd --create-home --uid 10001 jhalmo \
+    && mkdir -p /var/jhalmo/assets \
+    && chown -R jhalmo:jhalmo /var/jhalmo
+USER jhalmo
+ENV STORAGE_LOCAL_ROOT=/var/jhalmo/assets
 
 EXPOSE 8000
 
@@ -31,4 +31,4 @@ EXPOSE 8000
 # limiter key on the caller rather than on the proxy; without it every
 # request behind an ingress shares one budget. Deliberately uvicorn's job:
 # deciding which hop to believe is deployment configuration.
-CMD ["sh", "-c", "exec uvicorn framemeld.api_main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips \"${FORWARDED_ALLOW_IPS:-}\""]
+CMD ["sh", "-c", "exec uvicorn jhalmo.api_main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips \"${FORWARDED_ALLOW_IPS:-}\""]

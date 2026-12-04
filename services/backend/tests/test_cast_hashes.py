@@ -1,13 +1,13 @@
 import pytest
 
-from framemeld.cast.hashes import (
+from jhalmo.cast.hashes import (
     character_image_input_hash,
     characters_input_hash,
     content_hash_for_character,
     content_hash_for_character_image,
 )
-from framemeld.config import settings
-from framemeld.models.cast import Character, CharacterImageKind, CharacterRole
+from jhalmo.config import settings
+from jhalmo.models.cast import Character, CharacterImageKind, CharacterRole
 
 
 def _character(**overrides) -> Character:

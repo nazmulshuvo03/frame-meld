@@ -8,12 +8,12 @@ from sqlalchemy.pool import NullPool
 
 # Import every model module so Base.metadata is fully populated before
 # create_all runs. Without these imports the test schema comes out empty.
-import framemeld.models  # noqa: F401
-from framemeld.api_main import app
-from framemeld.config import settings
-from framemeld.db import Base, get_session
-from framemeld.jobs.queue import RecordingQueue, get_queue
-from framemeld.redis_client import get_redis
+import jhalmo.models  # noqa: F401
+from jhalmo.api_main import app
+from jhalmo.config import settings
+from jhalmo.db import Base, get_session
+from jhalmo.jobs.queue import RecordingQueue, get_queue
+from jhalmo.redis_client import get_redis
 
 
 @pytest.fixture(autouse=True)
@@ -137,7 +137,7 @@ async def client(db, fake_redis, recording_queue) -> AsyncGenerator[AsyncClient,
 
 @pytest.fixture
 async def logged_in(client) -> AsyncClient:
-    """A client that has signed up and logged in. Meld tests need an
+    """A client that has signed up and logged in. Project tests need an
     authenticated caller for every request, so this keeps them readable.
 
     Both calls are asserted: a silent failure here would hand every

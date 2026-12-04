@@ -24,13 +24,13 @@ export type BudgetRow = { label: string; credits: number };
  * the question the credit balance alone cannot: is that enough to finish?
  */
 export function StudioSidebar({
-  meldId,
+  projectId,
   stages,
   current,
   budget,
   balance,
 }: {
-  meldId: string;
+  projectId: string;
   stages: StageMark[];
   current: StageId;
   /** Null when there is nothing to cost yet -- no shots, no budget. */
@@ -49,7 +49,7 @@ export function StudioSidebar({
           return (
             <Link
               key={stage.id}
-              href={stageHref(meldId, stage.id)}
+              href={stageHref(projectId, stage.id)}
               aria-current={active ? "step" : undefined}
               className={`grid grid-cols-[28px_1fr_auto] items-center gap-2 border p-2.5 ${
                 active ? "border-accent bg-accent-tint" : "border-transparent hover:bg-accent-tint"

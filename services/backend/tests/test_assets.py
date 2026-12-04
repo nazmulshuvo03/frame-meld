@@ -3,10 +3,10 @@ import uuid
 
 from sqlalchemy import select
 
-from framemeld.assets.service import get_asset, png_dimensions, store_asset
-from framemeld.models.asset import Asset
-from framemeld.models.user import User
-from framemeld.providers.images.stub import solid_png
+from jhalmo.assets.service import get_asset, png_dimensions, store_asset
+from jhalmo.models.asset import Asset
+from jhalmo.models.user import User
+from jhalmo.providers.images.stub import solid_png
 
 
 async def _user(db) -> User:
@@ -39,15 +39,15 @@ async def test_storing_an_asset_writes_the_file_and_the_row(db):
     assert asset.width == 8 and asset.height == 8
     assert asset.storage_key.startswith(f"{user.id}/")
 
-    from framemeld.storage.registry import get_storage
+    from jhalmo.storage.registry import get_storage
 
     assert await get_storage().get(key=asset.storage_key) == data
 
 
 async def test_an_asset_is_only_readable_by_its_owner(db):
-    """Assets are authorised on their own user_id, not through a Meld: an
+    """Assets are authorised on their own user_id, not through a Project: an
     asset outlives the generation that made it, and the serving route has
-    no Meld in hand."""
+    no Project in hand."""
     owner = await _user(db)
     stranger = await _user(db)
     asset = await store_asset(
@@ -74,6 +74,6 @@ async def test_two_assets_never_share_a_key(db):
     assert first.storage_key != second.storage_key
     # Identical bytes, two rows: deduplication by sha256 is a later
     # optimisation (spec section 5.3), and doing it now would mean deleting
-    # one Meld's image could blank another's.
+    # one Project's image could blank another's.
     assert first.sha256 == second.sha256
     assert len((await db.execute(select(Asset))).scalars().all()) == 2

@@ -1,7 +1,7 @@
 import pytest
 from redis.exceptions import RedisError
 
-from framemeld.ratelimit import clear, record_failure, retry_after
+from jhalmo.ratelimit import clear, record_failure, retry_after
 
 
 class BrokenRedis:

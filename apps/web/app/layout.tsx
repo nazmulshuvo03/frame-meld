@@ -15,7 +15,7 @@ const barlowCondensed = Barlow_Condensed({
 });
 
 export const metadata: Metadata = {
-  title: "FrameMeld",
+  title: "Jhalmo",
   description: "Turn a written story into a short AI-generated film.",
 };
 

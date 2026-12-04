@@ -5,25 +5,25 @@ import pytest
 from sqlalchemy import delete, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from framemeld.models.job import Job, JobKind, JobState
-from framemeld.models.meld import Meld
-from framemeld.models.script import ArtifactState, CameraAngle, DialogueKind, Scene, Shot
-from framemeld.models.user import User
+from jhalmo.models.job import Job, JobKind, JobState
+from jhalmo.models.project import Project
+from jhalmo.models.script import ArtifactState, CameraAngle, DialogueKind, Scene, Shot
+from jhalmo.models.user import User
 
 
-async def _meld(db) -> Meld:
+async def _project(db) -> Project:
     user = User(email=f"{uuid.uuid4()}@example.com", password_hash="x")
     db.add(user)
     await db.flush()
-    meld = Meld(user_id=user.id, title="T")
-    db.add(meld)
+    project = Project(user_id=user.id, title="T")
+    db.add(project)
     await db.flush()
-    return meld
+    return project
 
 
-async def _scene(db, meld, order_index=0) -> Scene:
+async def _scene(db, project, order_index=0) -> Scene:
     scene = Scene(
-        meld_id=meld.id,
+        project_id=project.id,
         order_index=order_index,
         heading="INT. KITCHEN - NIGHT",
         summary="Elena finds the letter.",
@@ -55,8 +55,8 @@ def _shot(scene, *, duration="4.50", order_index=0, camera=CameraAngle.MEDIUM) -
 
 
 async def test_a_shot_round_trips(db):
-    meld = await _meld(db)
-    scene = await _scene(db, meld)
+    project = await _project(db)
+    scene = await _scene(db, project)
     db.add(_shot(scene))
     await db.flush()
 
@@ -70,8 +70,8 @@ async def test_a_shot_round_trips(db):
 
 async def test_five_seconds_is_allowed(db):
     """Spec section 8: the limit is <= 5.0, not < 5.0."""
-    meld = await _meld(db)
-    scene = await _scene(db, meld)
+    project = await _project(db)
+    scene = await _scene(db, project)
     db.add(_shot(scene, duration="5.00"))
     await db.flush()
 
@@ -79,16 +79,16 @@ async def test_five_seconds_is_allowed(db):
 async def test_a_longer_shot_is_rejected_by_the_database(db):
     """Every current image-to-video model has a hard clip-length limit, so
     this is a data invariant, not a validation nicety."""
-    meld = await _meld(db)
-    scene = await _scene(db, meld)
+    project = await _project(db)
+    scene = await _scene(db, project)
     db.add(_shot(scene, duration="5.01"))
     with pytest.raises(IntegrityError):
         await db.flush()
 
 
 async def test_a_zero_length_shot_is_rejected(db):
-    meld = await _meld(db)
-    scene = await _scene(db, meld)
+    project = await _project(db)
+    scene = await _scene(db, project)
     db.add(_shot(scene, duration="0.00"))
     with pytest.raises(IntegrityError):
         await db.flush()
@@ -99,8 +99,8 @@ async def test_enum_values_are_checked_in_the_database(db):
     table. Without it the column is an unconstrained VARCHAR and this
     UPDATE succeeds. Written as raw SQL because the ORM would reject
     'drone' before it ever left Python."""
-    meld = await _meld(db)
-    scene = await _scene(db, meld)
+    project = await _project(db)
+    scene = await _scene(db, project)
     shot = _shot(scene)
     db.add(shot)
     await db.flush()
@@ -112,8 +112,8 @@ async def test_enum_values_are_checked_in_the_database(db):
 async def test_enums_store_their_values_not_their_member_names(db):
     """Proves values_callable reached this table: without it Postgres holds
     'MEDIUM' and the API would serve a value the spec never lists."""
-    meld = await _meld(db)
-    scene = await _scene(db, meld)
+    project = await _project(db)
+    scene = await _scene(db, project)
     db.add(_shot(scene))
     await db.flush()
 
@@ -121,16 +121,16 @@ async def test_enums_store_their_values_not_their_member_names(db):
     assert raw.one() == ("medium", "narration", "fresh")
 
 
-async def test_deleting_a_meld_cascades_to_scenes_and_shots(db):
-    """Melds are soft-deleted in the app, so this never fires in practice --
+async def test_deleting_a_project_cascades_to_scenes_and_shots(db):
+    """Projects are soft-deleted in the app, so this never fires in practice --
     but the FKs must still be right, or a future hard delete or a data
     migration leaves orphans."""
-    meld = await _meld(db)
-    scene = await _scene(db, meld)
+    project = await _project(db)
+    scene = await _scene(db, project)
     db.add(_shot(scene))
     await db.flush()
 
-    await db.execute(delete(Meld).where(Meld.id == meld.id))
+    await db.execute(delete(Project).where(Project.id == project.id))
     await db.flush()
     db.expire_all()
 
@@ -141,14 +141,14 @@ async def test_deleting_a_meld_cascades_to_scenes_and_shots(db):
 async def test_two_jobs_cannot_share_an_idempotency_key(db):
     """Spec section 5.4: this unique index is the mechanism that makes
     double-clicking Generate free rather than expensive."""
-    meld = await _meld(db)
+    project = await _project(db)
     for _ in range(2):
         db.add(
             Job(
-                meld_id=meld.id,
+                project_id=project.id,
                 kind=JobKind.GENERATE_SCRIPT,
-                target_table="melds",
-                target_id=meld.id,
+                target_table="projects",
+                target_id=project.id,
                 input_hash="d" * 64,
                 idempotency_key="e" * 64,
                 state=JobState.QUEUED,
@@ -162,10 +162,10 @@ async def test_the_longest_job_kind_fits_its_column(db):
     """generate_character_image is 24 characters; enum_column defaults to
     VARCHAR(20), so this column needs an explicit length. Without it the
     insert fails at runtime, in M3, far from this file."""
-    meld = await _meld(db)
+    project = await _project(db)
     db.add(
         Job(
-            meld_id=meld.id,
+            project_id=project.id,
             kind=JobKind.GENERATE_CHARACTER_IMAGE,
             target_table="character_images",
             target_id=None,

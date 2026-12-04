@@ -3,13 +3,13 @@ from decimal import Decimal
 
 import pytest
 
-from framemeld.providers.base import (
+from jhalmo.providers.base import (
     ProviderRefusedError,
     ProviderResponseError,
     ProviderTransportError,
 )
-from framemeld.providers.registry import get_llm_provider
-from framemeld.providers.stub import StubLLMProvider
+from jhalmo.providers.registry import get_llm_provider
+from jhalmo.providers.stub import StubLLMProvider
 
 STORY = (
     "Elena found the letter beneath the floorboard. She read it twice. "
@@ -70,7 +70,7 @@ def test_the_registry_returns_the_stub_by_default():
 
 
 def test_the_registry_rejects_an_unknown_provider(monkeypatch):
-    from framemeld.config import settings
+    from jhalmo.config import settings
 
     monkeypatch.setattr(settings, "llm_provider", "nope")
     with pytest.raises(ValueError, match="nope"):

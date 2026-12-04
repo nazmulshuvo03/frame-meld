@@ -13,7 +13,7 @@ Recorded in full in the plan. Summary:
 
 - **M5-D1** — asset URLs are HMAC-signed; storage stays local disk and R2 stays deferred.
 - **M5-D2** — music is a stub provider only; no Lyria adapter.
-- **M5-D3** — the music prompt is derived from the Meld, not authored, and gets no column.
+- **M5-D3** — the music prompt is derived from the Project, not authored, and gets no column.
 - **M5-D4** — a Preview is refused when any shot has no finished still.
 - **M5-D5** — motion is derived from `camera` and position; `motion_prompt` is not read.
 - **M5-D6** — Preview renders at 1280×720, 30 fps.
@@ -98,7 +98,7 @@ saying why each of its two "no" answers is the code it is.
 
 **`renders` needed no enum migration at all, and that is worth noticing.** M5 is the first
 milestone to write `generate_music`, `render_preview`, `AudioKind.MUSIC` and
-`AudioOwnerType.MELD`, and every one of those values was already in its CHECK constraint —
+`AudioOwnerType.PROJECT`, and every one of those values was already in its CHECK constraint —
 `JobKind` because M2 declared spec §5.4's full list, the audio ones because M4-D4 declared
 them when the table was created. The contrast with M4, where `map_shot_characters` was *not*
 on that list and cost a hand-written drop-and-recreate, is the whole case for declaring enum
@@ -165,7 +165,7 @@ the symptom looks like a broken mock rather than a scheduling problem.
 ### Frontend gates
 
 - **38 tests passed** (up from 29): the previous 29 plus 9 new `FilmPage`.
-- `tsc --noEmit`, `eslint` and `next build` all clean; `/meld/[id]/film` is in the route
+- `tsc --noEmit`, `eslint` and `next build` all clean; `/project/[id]/film` is in the route
   table.
 
 ### Render service gates
@@ -185,7 +185,7 @@ answered 429 on the first attempt of the session, exactly as it did throughout M
 |---|---|
 | Story → script → cast → sheets → casting → 6 stills → 2 speech clips | every job `succeeded` |
 | Film page before rendering | **6 / 6 shots drawn, 21.5 s** |
-| Score the film | `succeeded`; one `audio_clips` row with `owner_type = meld`, `kind = music` — the polymorphic owner M4-D4 declared, finally written |
+| Score the film | `succeeded`; one `audio_clips` row with `owner_type = project`, `kind = music` — the polymorphic owner M4-D4 declared, finally written |
 | Render the preview | **21 s**, and the balance moved by **0 credits** (M5-D7) |
 | The file | **910,341 bytes**, `video/mp4`, and `getVideoMetadata` reports **21.55 s, 1280×720, h264 + aac** — the narration and the score are both in it |
 | How the render service read the stills | **10 signed asset fetches, every one 200**, from a process with no session cookie and no database (M5-D1) |
@@ -211,7 +211,7 @@ cinematic or as a wobble is a question only a real still can answer. The first t
 when an image key is available is watch one preview and adjust `_MOTION` in
 `render/spec.py`.
 
-**The render has never run against a Meld at the product's stated size.** Six shots and 21.5
+**The render has never run against a Project at the product's stated size.** Six shots and 21.5
 seconds is a third of the low end of spec §1's 10–30 shots and 1–3 minutes. `job_timeout` is
 set to `render_timeout_seconds + 120` on the assumption that a 30-shot preview stays well
 inside ten minutes; at 21 seconds for six shots that is a safe assumption, but it is an

@@ -243,7 +243,7 @@ export function ScriptStage({ studio, script }: { studio: Studio; script: Script
                     // Keyed so choosing another shot starts a fresh editor;
                     // the one being left flushes its pending save on unmount.
                     key={selected.shot.id}
-                    meldId={id}
+                    projectId={id}
                     shot={selected.shot}
                     number={selected.number}
                     onSaved={(saved) => {
@@ -263,7 +263,7 @@ export function ScriptStage({ studio, script }: { studio: Studio; script: Script
                 ) : (
                   <SceneCard
                     key={selected.scene.id}
-                    meldId={id}
+                    projectId={id}
                     scene={selected.scene}
                     onSaved={(saved) => {
                       studio.setScript((current) =>

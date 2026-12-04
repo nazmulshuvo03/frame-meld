@@ -9,7 +9,7 @@ export default function Home() {
 
   useEffect(() => {
     me()
-      .then(() => router.replace("/melds"))
+      .then(() => router.replace("/projects"))
       .catch(() => router.replace("/login"));
   }, [router]);
 

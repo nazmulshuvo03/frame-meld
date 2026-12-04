@@ -22,7 +22,7 @@ type SceneFields = Pick<SceneWithShots, "heading" | "summary" | "location" | "ti
  *  Its shots are listed in the table beside it, each edited on its own, so
  *  this card only adds one; it does not list them. */
 export function SceneCard({
-  meldId,
+  projectId,
   scene,
   onSaved,
   onMove,
@@ -31,7 +31,7 @@ export function SceneCard({
   canMoveUp,
   canMoveDown,
 }: {
-  meldId: string;
+  projectId: string;
   scene: SceneWithShots;
   onSaved: (scene: SceneWithShots) => void;
   onMove: (delta: -1 | 1) => void;
@@ -52,13 +52,13 @@ export function SceneCard({
 
   const onSave = useCallback(
     async (next: SceneFields) => {
-      const saved = await updateScene(meldId, scene.id, next);
+      const saved = await updateScene(projectId, scene.id, next);
       // The API does not return the scene's shots on a PATCH, so the saved
       // scene is merged into the list this card was handed rather than
       // replacing it — otherwise every field save would blank the shots.
       onSaved({ ...scene, ...saved, shots: scene.shots });
     },
-    [meldId, scene, onSaved],
+    [projectId, scene, onSaved],
   );
 
   const { status } = useAutosave({ value: fields, onSave, delayMs: 800 });
@@ -136,7 +136,7 @@ export function SceneCard({
 
       <button
         type="button"
-        onClick={() => void addShot(meldId, scene.id).then(onStructureChanged, onStructureChanged)}
+        onClick={() => void addShot(projectId, scene.id).then(onStructureChanged, onStructureChanged)}
         className="btn self-start"
       >
         + Add a shot to this scene

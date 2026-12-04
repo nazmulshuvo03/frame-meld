@@ -1,0 +1,14 @@
+{
+  "name": "jhalmo",
+  "private": true,
+  "description": "Local dev commands for the whole Jhalmo stack. See dev.sh.",
+  "scripts": {
+    "setup": "node dev.mjs setup",
+    "start": "node dev.mjs start",
+    "stop": "node dev.mjs stop",
+    "restart": "node dev.mjs restart",
+    "status": "node dev.mjs status",
+    "logs": "node dev.mjs logs",
+    "migrate": "node dev.mjs migrate"
+  }
+}

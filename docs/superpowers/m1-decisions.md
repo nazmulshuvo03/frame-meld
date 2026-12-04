@@ -8,7 +8,7 @@ of `docs/superpowers/plans/2026-09-09-m1-foundation.md`. They are recorded here
 rather than in a scratch file because they answer the questions a future
 contributor will actually ask -- why there is a root `pytest.ini`, why
 `canonical_hash` refuses non-JSON-native values instead of coercing them, why
-`MeldOut` deliberately has no `story` field, why the session token is SHA-256
+`ProjectOut` deliberately has no `story` field, why the session token is SHA-256
 rather than argon2.
 
 ## How to read this
@@ -33,7 +33,7 @@ changing it.
 
 ---
 
-Ruling: git init + repo-local user.email, baseline commit on main, work on branch m1-foundation (not a separate worktree) — the plan hardcodes /f/FrameMeld paths throughout, the user is watching this directory in their IDE, and an empty repo has nothing to isolate from; a branch gives the reviewable/abandonable boundary that matters — cost if wrong: none material, the branch can be rebased or discarded.
+Ruling: git init + repo-local user.email, baseline commit on main, work on branch m1-foundation (not a separate worktree) — the plan hardcodes /f/Jhalmo paths throughout, the user is watching this directory in their IDE, and an empty repo has nothing to isolate from; a branch gives the reviewable/abandonable boundary that matters — cost if wrong: none material, the branch can be rebased or discarded.
 
 Ruling: set user.email repo-locally rather than globally — global was unset and commits would fail; repo-local is scoped and reversible — cost if wrong: none, one config line.
 
@@ -43,7 +43,7 @@ Ruling PF-1: add "pydantic[email]>=2.9" to Task 1's pyproject dependencies. Task
 
 Ruling PF-2: Task 2's db fixture must construct its sessionmaker with join_transaction_mode="create_savepoint". Task 10's route handlers call session.commit(); a session bound to an outer connection transaction without this argument can end that outer transaction, breaking per-test isolation and making tests pass alone but fail together. This is the SQLAlchemy 2.0 documented recipe for joining an external transaction — cost if wrong: if unnecessary it is harmless; if omitted and needed, Task 10 produces confusing cross-test failures.
 
-Ruling PF-3: Task 8's test_deleting_a_meld_cascades_to_its_story must load the story relationship before deleting the Meld (or assert via the DB-level ON DELETE CASCADE instead). Under asyncio, an ORM cascade over an unloaded relationship raises MissingGreenlet. The test as written also asserts nothing after the flush, so it is replaced with a version that loads the relationship and asserts the story row is gone — cost if wrong: a slightly different test of the same guarantee.
+Ruling PF-3: Task 8's test_deleting_a_project_cascades_to_its_story must load the story relationship before deleting the Project (or assert via the DB-level ON DELETE CASCADE instead). Under asyncio, an ORM cascade over an unloaded relationship raises MissingGreenlet. The test as written also asserts nothing after the flush, so it is replaced with a version that loads the relationship and asserts the story row is gone — cost if wrong: a slightly different test of the same guarantee.
 
 Ruling TC-1: asked the user rather than ruling, because both paths were ask-first territory
 — one installs software system-wide (winget install uv), the other changes the toolchain
@@ -159,9 +159,9 @@ two-line documented function — to exploit, unlike the irreversible data loss t
 elevating Task 2's Minor 5. Cost if wrong: the weaker assertion stands until the final wave.
 
 Ruling R7-1: ELEVATING Minor 2 (logged_in fixture ignores both response statuses) into a fix
-round. Every Meld test in Tasks 9 and 10 — 29 tests — depends on this fixture. A silent
+round. Every Project test in Tasks 9 and 10 — 29 tests — depends on this fixture. A silent
 signup/login failure would hand them an unauthenticated client, so they would fail with
-confusing 401s pointing at Meld code instead of at the fixture. The misdiagnosis cost is
+confusing 401s pointing at Project code instead of at the fixture. The misdiagnosis cost is
 multiplied across the two largest remaining tasks, and the fix is two assert lines. Cost if
 wrong: two asserts.
 
@@ -190,10 +190,10 @@ because a CHECK protects against every writer, not just the ORM: raw SQL, a futu
 migration backfill.
 
 Ruling R8-2: extracted the four-argument combination into a documented _enum_column() helper in
-models/meld.py rather than repeating it three times. Justification against the premature-abstraction
+models/project.py rather than repeating it three times. Justification against the premature-abstraction
 rubric: three call sites in one file, four arguments each of which fails SILENTLY if omitted, and
 more enum columns arriving in M2 (shots, characters, audio). Verbatim triplication of a config
-block whose failure mode is invisible is worse than a named helper. Kept it local to meld.py
+block whose failure mode is invisible is worse than a named helper. Kept it local to project.py
 rather than a shared module — YAGNI until a second model file needs it, noted in the docstring.
 Cost if wrong: one small function to relocate.
 
@@ -204,9 +204,9 @@ authoritative documents would reproduce this defect in M2, M3 and beyond. Cost i
 both documents now state the verified recipe.
 
 Ruling R9-1: accept the app-side created_at, but require it be made consistent — created_at and
-updated_at must come from ONE timestamp value in create_meld. As delivered, created_at is app
-clock while updated_at is still DB clock via server_default, so a freshly created Meld can have
-updated_at < created_at under host clock skew, and MeldOut exposes both to the dashboard. A
+updated_at must come from ONE timestamp value in create_project. As delivered, created_at is app
+clock while updated_at is still DB clock via server_default, so a freshly created Project can have
+updated_at < created_at under host clock skew, and ProjectOut exposes both to the dashboard. A
 negative age reads as a bug. One line, in a function already being edited. Cost if wrong: two
 timestamps assigned from one variable.
 
@@ -214,7 +214,7 @@ Ruling R9-2: rejected the alternative fix of changing the column server_default 
 clock_timestamp(), despite it being the semantically better answer — created_at means "when the
 row was created", which is statement time, whereas now() is transaction-start time and is subtly
 wrong for any long transaction. Rejected on scope: it needs a third migration, and doing it for
-melds.created_at alone leaves that column behaving differently from every sibling, while doing it
+projects.created_at alone leaves that column behaving differently from every sibling, while doing it
 consistently reaches back into Task 5's closed tables. Recorded for M2 to consider properly.
 Cost if wrong: created_at reflects app time rather than DB statement time; both are within
 milliseconds and neither is user-visible.
@@ -225,33 +225,33 @@ full fix round in Task 2 and every later test depends on them. Changing transact
 satisfy one ordering assertion would trade a real isolation guarantee for a cosmetic one. Cost if
 wrong: none, the chosen fix is strictly smaller.
 
-Ruling R9-4: adopt the reviewer's fix — assign updated_at explicitly in rename_meld and
-soft_delete_meld so onupdate never applies, putting every Meld timestamp on one clock. This
+Ruling R9-4: adopt the reviewer's fix — assign updated_at explicitly in rename_project and
+soft_delete_project so onupdate never applies, putting every Project timestamp on one clock. This
 completes R9-1 rather than replacing it; my original ruling was half a fix and I did not see the
 transaction-scoped half. No model or migration change, and neither previously-rejected
 alternative needs revisiting. Cost if wrong: two assignments.
 
-Ruling R9-5: ELEVATING Minor 2 (save_story's redundant query). get_meld already eager-loads the
+Ruling R9-5: ELEVATING Minor 2 (save_story's redundant query). get_project already eager-loads the
 Story via selectinload, so
 
-Ruling R9-6: ELEVATING Minor 3 (no ORDER BY tie-break). Adding Meld.id.desc() costs nothing and
+Ruling R9-6: ELEVATING Minor 3 (no ORDER BY tie-break). Adding Project.id.desc() costs nothing and
 makes the ordering a total order independent of clock resolution. Directly addresses the structural
 fragility that produced this task's original failure — leaving ordering derived purely from
 wall-clock values invites the same class of bug back. Cost if wrong: one ORDER BY term.
 
 Ruling R9-7: ELEVATING Minor 4, but only for the soft-delete test. It asserts
-meld.deleted_at is not None on the identity-mapped instance the function just mutated, so it would
+project.deleted_at is not None on the identity-mapped instance the function just mutated, so it would
 pass even if the UPDATE never reached Postgres. "Nothing is destroyed by an edit" is the spec's
 headline guarantee and the suite currently does not prove it — the implementer verified persistence
 out-of-band with raw SQL, but that evidence is uncommitted. Adding db.expire + re-read makes the
 suite guard it. Not extending this to the rename assertion: same weakness, but rename is not a spec
 guarantee about data survival. Cost if wrong: three lines in one test.
 
-Ruling R9-8: ACTING on Minor 6 (save_story does not bump meld.updated_at) as a design decision
-rather than deferring it. Task 13's dashboard renders "updated {meld.updated_at}" on every card.
-Without this, a user who spends an hour writing sees their Meld still labelled with its creation
+Ruling R9-8: ACTING on Minor 6 (save_story does not bump project.updated_at) as a design decision
+rather than deferring it. Task 13's dashboard renders "updated {project.updated_at}" on every card.
+Without this, a user who spends an hour writing sees their Project still labelled with its creation
 date — a visible lie in the product, and precisely the field they would look at to find recent
-work. Semantically, editing a Meld's story updates the Meld. Costs one assignment in the same
+work. Semantically, editing a Project's story updates the Project. Costs one assignment in the same
 flush, no extra round trip. Cost if wrong: the dashboard's timestamp moves on story edits, which
 is what a user expects.
 
@@ -272,7 +272,7 @@ Ruling R10-4: fix the Important finding with a _not_found() factory rather than 
 HTTPException constructions. Keeps ONE shared message string, which is the anti-enumeration
 property — four inline copies invite one of them drifting, and a 404 whose text differs from its
 siblings is exactly how existence leaks back in. Agreed with Important over Critical: no caller
-can read another user's data or learn a Meld exists through it, and responses stay correct because
+can read another user's data or learn a Project exists through it, and responses stay correct because
 Starlette reads only status_code/detail/headers. But it is a real memory leak, and a future error
 reporter would ship cross-user request state out of a module global. Cost if wrong: one factory
 function.
@@ -281,7 +281,7 @@ Ruling R10-5: ELEVATING Minors 1 and 2 (three dead db.refresh calls). Both sessi
 expire_on_commit=False, so commit() expires nothing and there is nothing to reload — each mutating
 request pays a pointless SELECT, including PUT /story on every 800ms autosave. Minor 2 is the
 sharper half: router.py:54's refresh EXPIRES the eager-loaded story relationship, safe today only
-because MeldOut has no story field. That is a live tripwire sitting one line from the invariant
+because ProjectOut has no story field. That is a live tripwire sitting one line from the invariant
 schemas.py:16 exists to warn about. Deleting all three removes the tripwire and the round trips at
 once, in a file already open for R10-4. Cost if wrong: three lines removed; behaviour-preserving
 under the current session config.
@@ -301,7 +301,7 @@ wrong: OpenAPI advertises free-form strings for two fields.
 
 Ruling R10-8: DEFERRING Minor 5 (Db alias duplicated across two routers). Two copies is not yet
 duplication worth an abstraction; the reviewer's own suggestion is that a third is the trigger to
-hoist it into framemeld.db. Agreed. Cost if wrong: one more copy before it gets hoisted.
+hoist it into jhalmo.db. Agreed. Cost if wrong: one more copy before it gets hoisted.
 
 Ruling R10-9: leaving the one surviving
 
@@ -341,8 +341,8 @@ redirecting anyway would be worse: that pretends to log out while the cookie sta
 behaviour is to tell them it failed and keep them on the page. Cost if wrong: one try/catch.
 
 Ruling R13-3: ELEVATING Minor 4 (no double-submit guard on the two create buttons). Unlike the
-signup double-click — which the backend absorbs with IntegrityError -> 409 — both createMeld calls
-here are legitimately valid, so a double-click creates TWO empty Melds and the user has to delete
+signup double-click — which the backend absorbs with IntegrityError -> 409 — both createProject calls
+here are legitimately valid, so a double-click creates TWO empty Projects and the user has to delete
 one. The backend cannot dedupe this; only the UI can. I elevated the equivalent concern in Task 12,
 so consistency demands it here. Cost if wrong: a
 
@@ -364,7 +364,7 @@ Ruling R13-7: fix it by CLASSIFYING mutation errors rather than blanket-alerting
 honest completion of fix 2 rather than a new feature. A blanket alert misreports two of the three
 plausible failure modes: a 404 means the row is gone (this race, or another tab deleting it) and
 the right response is to resync so the card disappears; a 401 means the session expired and the
-right response is the login redirect, not "Couldn't rename this Meld". Only a genuine transient
+right response is the login redirect, not "Couldn't rename this Project". Only a genuine transient
 failure warrants the alert. This also closes the reviewer's out-of-scope observation that a session
 expiry mid-action shows a misleading message. Cost if wrong: a ten-line helper replacing two alert
 calls.
@@ -455,8 +455,8 @@ wrong: an unresponsive server can block the queue.
 
 Ruling R14-12: record the cross-instance remount race ACCURATELY for M2, correcting the
 implementer's framing. It reported the non-atomicity caveat as multi-tab; the reachable version is
-same-tab: type, click "← My Melds" (flush enqueues), click straight back in — the new instance's
-getMeld races the old instance's queued PUT, and if the GET wins the user sees their paragraph
+same-tab: type, click "← My Projects" (flush enqueues), click straight back in — the new instance's
+getProject races the old instance's queued PUT, and if the GET wins the user sees their paragraph
 missing and their next keystroke overwrites from a stale base. Pre-existing and genuinely outside a
 per-instance queue's reach; needs an input_hash precondition on PUT or a shared queue. Plainly M2,
 but it must not be filed under a narrower description than it deserves.
@@ -480,7 +480,7 @@ deliberately builds a naive datetime to prove canonical_hash rejects it, and pas
 delete the test's point.
 
 Ruling FR-3: adopt the M2 recommendations into the spec rather than leaving them to discovery —
-the input_hash precondition on PUT /melds/{id}/story (it closes the cross-instance remount race,
+the input_hash precondition on PUT /projects/{id}/story (it closes the cross-instance remount race,
 makes autosave idempotent on retry, and M2's staleness engine needs the mechanism anyway), and the
 CSRF position including the observation that SameSite ignores PORTS, so localhost:3000 ->
 localhost:8000 is same-site and the dev setup never exercises the cross-site path at all. That last
@@ -504,7 +504,7 @@ to a defect the wave itself introduced, precisely specified by the reviewer incl
 hoist
 
 Ruling FR-7: bundle the three stale-claim Minors with it, because they are the exact category the
-wave was tasked with removing and shipping them would be self-defeating — test_models_meld.py:51's
+wave was tasked with removing and shipping them would be self-defeating — test_models_project.py:51's
 docstring asserts the DISPROVEN I5 premise as fact; README says 72 tests when the suite is 74; and
 README cites a "standalone simulation" as the debounce's evidence when that script was deleted after
 use, so it points at evidence not in the repo.
@@ -527,7 +527,7 @@ Docker or CI context this repo will plausibly acquire. Taking the suggested
 
 Ruling FR-10: I5 settled — the IMPLEMENTER was right and the whole-branch reviewer was wrong.
 Settled two ways: a direct bind-processor probe showing Enum returns a plain str untouched when
-validate_strings=False (so Meld(stage="nonsense") never raises LookupError at bind time, with or
+validate_strings=False (so Project(stage="nonsense") never raises LookupError at bind time, with or
 without create_constraint), and end-to-end with create_constraint=False making BOTH enum tests go
 red. The old test was never hollow. The new ORM-independent test still earns its place, because the
 old one's accepted-exception tuple cannot say WHICH layer refused and would stay green if
@@ -539,5 +539,5 @@ deleting this workspace. The skill requires the full list reach the user and als
 workspace be deleted — taken literally that means 80-plus rulings pasted into one chat message,
 which is not a form anyone can use or return to. Committing them makes them durable project history
 answering exactly the questions a future contributor will ask ("why is there a root pytest.ini",
-"why does canonical_hash refuse rather than coerce", "why does MeldOut deliberately omit story"),
+"why does canonical_hash refuse rather than coerce", "why does ProjectOut deliberately omit story"),
 and the final message summarises with a pointer. Cost if wrong: one extra document in docs/.

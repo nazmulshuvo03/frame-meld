@@ -214,8 +214,8 @@ business would have read to decide whether the product makes money.
 ### Backend gates
 
 - **Suite: 689 passed, 6 skipped** (up from M6's 650/4). The six skips are the opt-in
-  live-API calls — the four that existed, plus `FRAMEMELD_LIVE_MUSIC` and
-  `FRAMEMELD_LIVE_VIDEO`.
+  live-API calls — the four that existed, plus `JHALMO_LIVE_MUSIC` and
+  `JHALMO_LIVE_VIDEO`.
 - `ruff check src tests` and `ruff format --check src tests` clean.
 - `alembic check` reports **"No new upgrade operations detected"**. No migration was
   needed: adding providers touches no schema.

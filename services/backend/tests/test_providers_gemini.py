@@ -5,14 +5,14 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from framemeld.config import settings
-from framemeld.providers.base import (
+from jhalmo.config import settings
+from jhalmo.providers.base import (
     ProviderError,
     ProviderRefusedError,
     ProviderResponseError,
     ProviderTransportError,
 )
-from framemeld.providers.gemini import GeminiLLMProvider
+from jhalmo.providers.gemini import GeminiLLMProvider
 
 
 def _provider(handler, monkeypatch):
@@ -56,7 +56,7 @@ async def test_unsupported_schema_keywords_are_stripped_before_sending(monkeypat
     """Verified live against the real API (2026-09-13): generateContent's
     responseSchema rejects additionalProperties outright, and the request
     still 400s generically until minimum/maximum/minItems/maxItems are also
-    gone. None of these are lost -- framemeld.script.generation's Pydantic
+    gone. None of these are lost -- jhalmo.script.generation's Pydantic
     validators already clamp these bounds rather than trust the model."""
     seen = {}
 
@@ -220,18 +220,18 @@ async def test_no_error_path_quotes_the_api_key(name, handler, monkeypatch):
 
 
 @pytest.mark.skipif(
-    not os.getenv("FRAMEMELD_LIVE_LLM"),
-    reason="set FRAMEMELD_LIVE_LLM=1 to call the real Gemini API",
+    not os.getenv("JHALMO_LIVE_LLM"),
+    reason="set JHALMO_LIVE_LLM=1 to call the real Gemini API",
 )
 async def test_the_real_api_answers():
     """Run once by hand after adding the key:
-    FRAMEMELD_LIVE_LLM=1 pytest tests/test_providers_gemini.py -k real -v
+    JHALMO_LIVE_LLM=1 pytest tests/test_providers_gemini.py -k real -v
 
     Deliberately not part of the default suite, same reasoning as the
     OpenRouter equivalent: a live call in CI would be flaky and would
     burn free-tier quota for no repeatable signal.
     """
-    from framemeld.script.generation import SCRIPT_JSON_SCHEMA, build_messages
+    from jhalmo.script.generation import SCRIPT_JSON_SCHEMA, build_messages
 
     assert settings.gemini_api_key, "GEMINI_API_KEY is not set"
     system, user = build_messages("Elena found a letter. She burned it.")

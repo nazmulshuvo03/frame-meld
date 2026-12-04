@@ -1,14 +1,14 @@
 import uuid
 from decimal import Decimal
 
-from framemeld.models.render import RenderKind
-from framemeld.models.script import CameraAngle, DialogueKind, Shot
-from framemeld.render.hashes import (
+from jhalmo.models.render import RenderKind
+from jhalmo.models.script import CameraAngle, DialogueKind, Shot
+from jhalmo.render.hashes import (
     music_clip_input_hash,
-    music_hash_for_meld,
+    music_hash_for_project,
     render_input_hash,
 )
-from framemeld.render.spec import (
+from jhalmo.render.spec import (
     FPS,
     MUSIC_GAIN_DB,
     SPEC_VERSION,
@@ -185,16 +185,16 @@ def test_a_film_with_no_music_says_so_and_ducks_nothing():
 def test_a_second_of_drift_does_not_re_score_the_film():
     """Re-recording one line moves the film's length by milliseconds. A
     score bought again for that would be M3's sheet bug in a new coat."""
-    assert music_hash_for_meld("p", 90.2) == music_hash_for_meld("p", 90.4)
+    assert music_hash_for_project("p", 90.2) == music_hash_for_project("p", 90.4)
 
 
 def test_a_real_change_of_length_does_re_score_it():
-    assert music_hash_for_meld("p", 90.0) != music_hash_for_meld("p", 120.0)
+    assert music_hash_for_project("p", 90.0) != music_hash_for_project("p", 120.0)
 
 
 def test_switching_music_model_invalidates_only_music(monkeypatch):
-    from framemeld.config import settings
+    from jhalmo.config import settings
 
-    before = music_clip_input_hash(music_hash_for_meld("p", 60))
+    before = music_clip_input_hash(music_hash_for_project("p", 60))
     monkeypatch.setattr(settings, "music_model", "something-else")
-    assert music_clip_input_hash(music_hash_for_meld("p", 60)) != before
+    assert music_clip_input_hash(music_hash_for_project("p", 60)) != before

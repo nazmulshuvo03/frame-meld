@@ -3,19 +3,19 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
-from framemeld.credits.service import balance
-from framemeld.models.job import Job, JobState
-from framemeld.models.script import ArtifactState
-from framemeld.models.shots import AudioClip, ShotImage
-from framemeld.models.user import User
-from framemeld.providers.base import (
+from jhalmo.credits.service import balance
+from jhalmo.models.job import Job, JobState
+from jhalmo.models.script import ArtifactState
+from jhalmo.models.shots import AudioClip, ShotImage
+from jhalmo.models.user import User
+from jhalmo.providers.base import (
     ProviderRefusedError,
     ProviderResult,
     ProviderTransportError,
 )
-from framemeld.providers.images.stub import solid_png
-from framemeld.providers.speech.stub import StubSpeechProvider
-from framemeld.worker import (
+from jhalmo.providers.images.stub import solid_png
+from jhalmo.providers.speech.stub import StubSpeechProvider
+from jhalmo.worker import (
     run_generate_character_image,
     run_generate_characters,
     run_generate_script,
@@ -71,31 +71,31 @@ class _FakeSpeechProvider:
 
 
 async def _ready(client, db):
-    """A Meld with a script, a cast, sheets, and the shots cast."""
-    meld_id = (await client.post("/melds", json={"title": "T"})).json()["id"]
-    await client.put(f"/melds/{meld_id}/story", json={"text": STORY})
+    """A Project with a script, a cast, sheets, and the shots cast."""
+    project_id = (await client.post("/projects", json={"title": "T"})).json()["id"]
+    await client.put(f"/projects/{project_id}/story", json={"text": STORY})
 
-    script = await client.post(f"/melds/{meld_id}/script/generate")
+    script = await client.post(f"/projects/{project_id}/script/generate")
     await run_generate_script(db, uuid.UUID(script.json()["id"]))
     await db.commit()
 
-    cast = await client.post(f"/melds/{meld_id}/cast/generate")
+    cast = await client.post(f"/projects/{project_id}/cast/generate")
     await run_generate_characters(db, uuid.UUID(cast.json()["id"]))
     await db.commit()
 
-    for character in (await client.get(f"/melds/{meld_id}/cast")).json()["characters"]:
-        sheet = await client.post(f"/melds/{meld_id}/characters/{character['id']}/sheet")
+    for character in (await client.get(f"/projects/{project_id}/cast")).json()["characters"]:
+        sheet = await client.post(f"/projects/{project_id}/characters/{character['id']}/sheet")
         await run_generate_character_image(db, uuid.UUID(sheet.json()["id"]))
         await db.commit()
 
-    casting = await client.post(f"/melds/{meld_id}/shots/cast")
+    casting = await client.post(f"/projects/{project_id}/shots/cast")
     await run_map_shot_characters(db, uuid.UUID(casting.json()["id"]))
     await db.commit()
-    return meld_id
+    return project_id
 
 
-async def _shots(client, meld_id):
-    return (await client.get(f"/melds/{meld_id}/shots")).json()["shots"]
+async def _shots(client, project_id):
+    return (await client.get(f"/projects/{project_id}/shots")).json()["shots"]
 
 
 async def _user_id(db) -> uuid.UUID:
@@ -108,13 +108,13 @@ async def _user_id(db) -> uuid.UUID:
 async def test_the_reference_sheets_actually_reach_the_provider(logged_in, db, monkeypatch):
     """M4's entire reason to exist. Everything else can be right and the
     faces still drift if the bytes never leave the database."""
-    meld_id = await _ready(logged_in, db)
-    peopled = next(s for s in await _shots(logged_in, meld_id) if s["character_ids"])
+    project_id = await _ready(logged_in, db)
+    peopled = next(s for s in await _shots(logged_in, project_id) if s["character_ids"])
 
     provider = _FakeImageProvider()
-    monkeypatch.setattr("framemeld.worker.get_image_provider", lambda: provider)
+    monkeypatch.setattr("jhalmo.worker.get_image_provider", lambda: provider)
 
-    started = await logged_in.post(f"/melds/{meld_id}/shots/{peopled['id']}/still")
+    started = await logged_in.post(f"/projects/{project_id}/shots/{peopled['id']}/still")
     outcome = await run_generate_shot_image(db, uuid.UUID(started.json()["id"]))
 
     assert outcome.state is JobState.SUCCEEDED
@@ -127,13 +127,13 @@ async def test_the_reference_sheets_actually_reach_the_provider(logged_in, db, m
 
 
 async def test_a_shot_with_nobody_in_it_sends_no_references(logged_in, db, monkeypatch):
-    meld_id = await _ready(logged_in, db)
-    empty = next(s for s in await _shots(logged_in, meld_id) if not s["character_ids"])
+    project_id = await _ready(logged_in, db)
+    empty = next(s for s in await _shots(logged_in, project_id) if not s["character_ids"])
 
     provider = _FakeImageProvider()
-    monkeypatch.setattr("framemeld.worker.get_image_provider", lambda: provider)
+    monkeypatch.setattr("jhalmo.worker.get_image_provider", lambda: provider)
 
-    started = await logged_in.post(f"/melds/{meld_id}/shots/{empty['id']}/still")
+    started = await logged_in.post(f"/projects/{project_id}/shots/{empty['id']}/still")
     await run_generate_shot_image(db, uuid.UUID(started.json()["id"]))
 
     prompt, refs = provider.calls[0]
@@ -145,14 +145,14 @@ async def test_a_shot_with_nobody_in_it_sends_no_references(logged_in, db, monke
 
 
 async def test_a_refused_still_refunds_in_full_and_marks_the_row_failed(logged_in, db, monkeypatch):
-    meld_id = await _ready(logged_in, db)
-    shot = (await _shots(logged_in, meld_id))[0]
+    project_id = await _ready(logged_in, db)
+    shot = (await _shots(logged_in, project_id))[0]
     monkeypatch.setattr(
-        "framemeld.worker.get_image_provider",
+        "jhalmo.worker.get_image_provider",
         lambda: _FakeImageProvider(ProviderRefusedError("no")),
     )
 
-    started = await logged_in.post(f"/melds/{meld_id}/shots/{shot['id']}/still")
+    started = await logged_in.post(f"/projects/{project_id}/shots/{shot['id']}/still")
 
     outcome = await run_generate_shot_image(db, uuid.UUID(started.json()["id"]))
 
@@ -165,16 +165,16 @@ async def test_a_refused_still_refunds_in_full_and_marks_the_row_failed(logged_i
 
 
 async def test_a_failed_still_gives_every_credit_back(logged_in, db, monkeypatch):
-    meld_id = await _ready(logged_in, db)
-    shot = (await _shots(logged_in, meld_id))[0]
+    project_id = await _ready(logged_in, db)
+    shot = (await _shots(logged_in, project_id))[0]
     user_id = await _user_id(db)
     before = await balance(db, user_id)
 
     monkeypatch.setattr(
-        "framemeld.worker.get_image_provider",
+        "jhalmo.worker.get_image_provider",
         lambda: _FakeImageProvider(ProviderRefusedError("no")),
     )
-    started = await logged_in.post(f"/melds/{meld_id}/shots/{shot['id']}/still")
+    started = await logged_in.post(f"/projects/{project_id}/shots/{shot['id']}/still")
     await run_generate_shot_image(db, uuid.UUID(started.json()["id"]))
 
     assert await balance(db, user_id) == before
@@ -184,14 +184,14 @@ async def test_a_transport_failure_retries_without_refunding(logged_in, db, monk
     """The hold stays until the job is terminal: a retry would otherwise
     have to take it again and could fail on a balance the user has since
     spent elsewhere."""
-    meld_id = await _ready(logged_in, db)
-    shot = (await _shots(logged_in, meld_id))[0]
+    project_id = await _ready(logged_in, db)
+    shot = (await _shots(logged_in, project_id))[0]
     monkeypatch.setattr(
-        "framemeld.worker.get_image_provider",
+        "jhalmo.worker.get_image_provider",
         lambda: _FakeImageProvider(ProviderTransportError("timeout")),
     )
 
-    started = await logged_in.post(f"/melds/{meld_id}/shots/{shot['id']}/still")
+    started = await logged_in.post(f"/projects/{project_id}/shots/{shot['id']}/still")
     user_id = await _user_id(db)
     held_balance = await balance(db, user_id)
 
@@ -203,12 +203,12 @@ async def test_a_transport_failure_retries_without_refunding(logged_in, db, monk
 
 
 async def test_a_redelivered_message_does_not_generate_twice(logged_in, db, monkeypatch):
-    meld_id = await _ready(logged_in, db)
-    shot = (await _shots(logged_in, meld_id))[0]
+    project_id = await _ready(logged_in, db)
+    shot = (await _shots(logged_in, project_id))[0]
     provider = _FakeImageProvider()
-    monkeypatch.setattr("framemeld.worker.get_image_provider", lambda: provider)
+    monkeypatch.setattr("jhalmo.worker.get_image_provider", lambda: provider)
 
-    started = await logged_in.post(f"/melds/{meld_id}/shots/{shot['id']}/still")
+    started = await logged_in.post(f"/projects/{project_id}/shots/{shot['id']}/still")
     job_id = uuid.UUID(started.json()["id"])
     await run_generate_shot_image(db, job_id)
     second = await run_generate_shot_image(db, job_id)
@@ -219,11 +219,11 @@ async def test_a_redelivered_message_does_not_generate_twice(logged_in, db, monk
 
 
 async def test_the_job_records_what_the_provider_billed(logged_in, db, monkeypatch):
-    meld_id = await _ready(logged_in, db)
-    shot = (await _shots(logged_in, meld_id))[0]
-    monkeypatch.setattr("framemeld.worker.get_image_provider", _FakeImageProvider)
+    project_id = await _ready(logged_in, db)
+    shot = (await _shots(logged_in, project_id))[0]
+    monkeypatch.setattr("jhalmo.worker.get_image_provider", _FakeImageProvider)
 
-    started = await logged_in.post(f"/melds/{meld_id}/shots/{shot['id']}/still")
+    started = await logged_in.post(f"/projects/{project_id}/shots/{shot['id']}/still")
     job_id = uuid.UUID(started.json()["id"])
     await run_generate_shot_image(db, job_id)
 
@@ -238,16 +238,17 @@ async def test_speech_reads_the_clip_row_not_the_live_shot(logged_in, db, monkey
     """The row is what the hold was priced against. Reading the shot in the
     worker would let a job quietly record something the user never
     approved, and never paid a quote for."""
-    meld_id = await _ready(logged_in, db)
-    spoken = next(s for s in await _shots(logged_in, meld_id) if s["dialogue_kind"] != "none")
+    project_id = await _ready(logged_in, db)
+    spoken = next(s for s in await _shots(logged_in, project_id) if s["dialogue_kind"] != "none")
 
     provider = _FakeSpeechProvider()
-    monkeypatch.setattr("framemeld.worker.get_speech_provider", lambda: provider)
+    monkeypatch.setattr("jhalmo.worker.get_speech_provider", lambda: provider)
 
-    started = await logged_in.post(f"/melds/{meld_id}/shots/{spoken['id']}/speech")
+    started = await logged_in.post(f"/projects/{project_id}/shots/{spoken['id']}/speech")
     # The user edits the line while the job is queued.
     await logged_in.patch(
-        f"/melds/{meld_id}/shots/{spoken['id']}", json={"speech_text": "Something else entirely."}
+        f"/projects/{project_id}/shots/{spoken['id']}",
+        json={"speech_text": "Something else entirely."},
     )
     await run_generate_speech(db, uuid.UUID(started.json()["id"]))
 
@@ -256,16 +257,16 @@ async def test_speech_reads_the_clip_row_not_the_live_shot(logged_in, db, monkey
 
 
 async def test_a_failed_recording_refunds_and_marks_the_clip_failed(logged_in, db, monkeypatch):
-    meld_id = await _ready(logged_in, db)
-    spoken = next(s for s in await _shots(logged_in, meld_id) if s["dialogue_kind"] != "none")
+    project_id = await _ready(logged_in, db)
+    spoken = next(s for s in await _shots(logged_in, project_id) if s["dialogue_kind"] != "none")
     user_id = await _user_id(db)
     before = await balance(db, user_id)
 
     monkeypatch.setattr(
-        "framemeld.worker.get_speech_provider",
+        "jhalmo.worker.get_speech_provider",
         lambda: _FakeSpeechProvider(ProviderRefusedError("no")),
     )
-    started = await logged_in.post(f"/melds/{meld_id}/shots/{spoken['id']}/speech")
+    started = await logged_in.post(f"/projects/{project_id}/shots/{spoken['id']}/speech")
     outcome = await run_generate_speech(db, uuid.UUID(started.json()["id"]))
 
     assert outcome.state is JobState.FAILED
@@ -279,10 +280,10 @@ async def test_a_failed_recording_refunds_and_marks_the_clip_failed(logged_in, d
 async def test_the_clip_records_its_own_duration(logged_in, db):
     """Duplicated from the asset deliberately: M5's scene spec lays out a
     timeline from this column."""
-    meld_id = await _ready(logged_in, db)
-    spoken = next(s for s in await _shots(logged_in, meld_id) if s["dialogue_kind"] != "none")
+    project_id = await _ready(logged_in, db)
+    spoken = next(s for s in await _shots(logged_in, project_id) if s["dialogue_kind"] != "none")
 
-    started = await logged_in.post(f"/melds/{meld_id}/shots/{spoken['id']}/speech")
+    started = await logged_in.post(f"/projects/{project_id}/shots/{spoken['id']}/speech")
     await run_generate_speech(db, uuid.UUID(started.json()["id"]))
 
     clip = (
@@ -300,19 +301,19 @@ async def test_a_casting_job_whose_cast_vanished_fails_terminally(logged_in, db,
     longer there."""
     from sqlalchemy import delete
 
-    from framemeld.models.cast import Character
+    from jhalmo.models.cast import Character
 
-    meld_id = (await logged_in.post("/melds", json={"title": "T"})).json()["id"]
-    await logged_in.put(f"/melds/{meld_id}/story", json={"text": STORY})
-    script = await logged_in.post(f"/melds/{meld_id}/script/generate")
+    project_id = (await logged_in.post("/projects", json={"title": "T"})).json()["id"]
+    await logged_in.put(f"/projects/{project_id}/story", json={"text": STORY})
+    script = await logged_in.post(f"/projects/{project_id}/script/generate")
     await run_generate_script(db, uuid.UUID(script.json()["id"]))
     await db.commit()
-    cast = await logged_in.post(f"/melds/{meld_id}/cast/generate")
+    cast = await logged_in.post(f"/projects/{project_id}/cast/generate")
     await run_generate_characters(db, uuid.UUID(cast.json()["id"]))
     await db.commit()
 
-    started = await logged_in.post(f"/melds/{meld_id}/shots/cast")
-    await db.execute(delete(Character).where(Character.meld_id == uuid.UUID(meld_id)))
+    started = await logged_in.post(f"/projects/{project_id}/shots/cast")
+    await db.execute(delete(Character).where(Character.project_id == uuid.UUID(project_id)))
     await db.flush()
 
     outcome = await run_map_shot_characters(db, uuid.UUID(started.json()["id"]))

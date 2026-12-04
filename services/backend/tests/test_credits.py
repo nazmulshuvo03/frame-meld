@@ -3,8 +3,8 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from framemeld.credits.pricing import QUOTES, quote_for
-from framemeld.credits.service import (
+from jhalmo.credits.pricing import QUOTES, quote_for
+from jhalmo.credits.service import (
     InsufficientCredits,
     balance,
     grant,
@@ -12,10 +12,10 @@ from framemeld.credits.service import (
     refund,
     settle,
 )
-from framemeld.models.credits import CreditKind, CreditLedger
-from framemeld.models.job import Job, JobKind, JobState
-from framemeld.models.meld import Meld
-from framemeld.models.user import User
+from jhalmo.models.credits import CreditKind, CreditLedger
+from jhalmo.models.job import Job, JobKind, JobState
+from jhalmo.models.project import Project
+from jhalmo.models.user import User
 
 
 async def _user(db) -> User:
@@ -25,9 +25,9 @@ async def _user(db) -> User:
     return user
 
 
-async def _job(db, meld_id) -> Job:
+async def _job(db, project_id) -> Job:
     job = Job(
-        meld_id=meld_id,
+        project_id=project_id,
         kind=JobKind.GENERATE_CHARACTER_IMAGE,
         target_table="character_images",
         target_id=None,
@@ -40,11 +40,11 @@ async def _job(db, meld_id) -> Job:
     return job
 
 
-async def _meld(db, user) -> Meld:
-    meld = Meld(user_id=user.id, title="T")
-    db.add(meld)
+async def _project(db, user) -> Project:
+    project = Project(user_id=user.id, title="T")
+    db.add(project)
     await db.flush()
-    return meld
+    return project
 
 
 async def test_a_new_user_has_no_credits(db):
@@ -63,24 +63,31 @@ async def test_a_hold_subtracts_immediately(db):
     are gone the moment the work is promised, so a second click cannot
     spend them again."""
     user = await _user(db)
-    meld = await _meld(db, user)
-    job = await _job(db, meld.id)
+    project = await _project(db, user)
+    job = await _job(db, project.id)
     await grant(db, user.id, 100, "welcome")
 
-    await hold(db, user_id=user.id, job_id=job.id, meld_id=meld.id, credits=12, description="sheet")
+    await hold(
+        db, user_id=user.id, job_id=job.id, project_id=project.id, credits=12, description="sheet"
+    )
 
     assert await balance(db, user.id) == 88
 
 
 async def test_a_hold_beyond_the_balance_is_refused(db):
     user = await _user(db)
-    meld = await _meld(db, user)
-    job = await _job(db, meld.id)
+    project = await _project(db, user)
+    job = await _job(db, project.id)
     await grant(db, user.id, 10, "welcome")
 
     with pytest.raises(InsufficientCredits) as caught:
         await hold(
-            db, user_id=user.id, job_id=job.id, meld_id=meld.id, credits=12, description="sheet"
+            db,
+            user_id=user.id,
+            job_id=job.id,
+            project_id=project.id,
+            credits=12,
+            description="sheet",
         )
 
     assert caught.value.required == 12
@@ -91,20 +98,24 @@ async def test_a_hold_beyond_the_balance_is_refused(db):
 
 async def test_a_hold_of_exactly_the_balance_is_allowed(db):
     user = await _user(db)
-    meld = await _meld(db, user)
-    job = await _job(db, meld.id)
+    project = await _project(db, user)
+    job = await _job(db, project.id)
     await grant(db, user.id, 12, "welcome")
 
-    await hold(db, user_id=user.id, job_id=job.id, meld_id=meld.id, credits=12, description="sheet")
+    await hold(
+        db, user_id=user.id, job_id=job.id, project_id=project.id, credits=12, description="sheet"
+    )
     assert await balance(db, user.id) == 0
 
 
 async def test_settling_for_less_than_quoted_refunds_the_difference(db):
     user = await _user(db)
-    meld = await _meld(db, user)
-    job = await _job(db, meld.id)
+    project = await _project(db, user)
+    job = await _job(db, project.id)
     await grant(db, user.id, 100, "welcome")
-    await hold(db, user_id=user.id, job_id=job.id, meld_id=meld.id, credits=12, description="sheet")
+    await hold(
+        db, user_id=user.id, job_id=job.id, project_id=project.id, credits=12, description="sheet"
+    )
 
     await settle(db, job_id=job.id, user_id=user.id, held=12, used=5, description="sheet")
 
@@ -116,10 +127,12 @@ async def test_settling_never_charges_more_than_quoted(db):
     """M3-D3: the quote is a ceiling. A provider that came in over budget is
     our problem, not a surprise on the user's balance."""
     user = await _user(db)
-    meld = await _meld(db, user)
-    job = await _job(db, meld.id)
+    project = await _project(db, user)
+    job = await _job(db, project.id)
     await grant(db, user.id, 100, "welcome")
-    await hold(db, user_id=user.id, job_id=job.id, meld_id=meld.id, credits=12, description="sheet")
+    await hold(
+        db, user_id=user.id, job_id=job.id, project_id=project.id, credits=12, description="sheet"
+    )
 
     await settle(db, job_id=job.id, user_id=user.id, held=12, used=40, description="sheet")
 
@@ -128,10 +141,12 @@ async def test_settling_never_charges_more_than_quoted(db):
 
 async def test_a_failed_job_refunds_in_full(db):
     user = await _user(db)
-    meld = await _meld(db, user)
-    job = await _job(db, meld.id)
+    project = await _project(db, user)
+    job = await _job(db, project.id)
     await grant(db, user.id, 100, "welcome")
-    await hold(db, user_id=user.id, job_id=job.id, meld_id=meld.id, credits=12, description="sheet")
+    await hold(
+        db, user_id=user.id, job_id=job.id, project_id=project.id, credits=12, description="sheet"
+    )
 
     await refund(db, job_id=job.id, user_id=user.id, held=12, description="failed")
 
@@ -143,10 +158,12 @@ async def test_a_job_is_only_closed_once(db):
     refund twice -- that is free money, and the ledger is append-only so
     there is no undo."""
     user = await _user(db)
-    meld = await _meld(db, user)
-    job = await _job(db, meld.id)
+    project = await _project(db, user)
+    job = await _job(db, project.id)
     await grant(db, user.id, 100, "welcome")
-    await hold(db, user_id=user.id, job_id=job.id, meld_id=meld.id, credits=12, description="sheet")
+    await hold(
+        db, user_id=user.id, job_id=job.id, project_id=project.id, credits=12, description="sheet"
+    )
 
     assert (
         await refund(db, job_id=job.id, user_id=user.id, held=12, description="failed") is not None
@@ -163,10 +180,12 @@ async def test_a_settle_that_changes_nothing_writes_no_row(db):
     """The common case: the work cost exactly what was quoted. A zero-delta
     row is noise in an audit trail that a human has to read."""
     user = await _user(db)
-    meld = await _meld(db, user)
-    job = await _job(db, meld.id)
+    project = await _project(db, user)
+    job = await _job(db, project.id)
     await grant(db, user.id, 100, "welcome")
-    await hold(db, user_id=user.id, job_id=job.id, meld_id=meld.id, credits=12, description="sheet")
+    await hold(
+        db, user_id=user.id, job_id=job.id, project_id=project.id, credits=12, description="sheet"
+    )
 
     assert (
         await settle(db, job_id=job.id, user_id=user.id, held=12, used=12, description="x") is None

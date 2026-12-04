@@ -10,7 +10,7 @@ import type { Studio } from "@/lib/useStudio";
  *  page-level suite had to. */
 function studio(overrides: Partial<Studio> = {}): Studio {
   return {
-    id: "meld-1",
+    id: "project-1",
     balance: 500,
     quotes: { generate_music: 24, generate_shot_clip: 80, render_final: 60 },
     busy: false,

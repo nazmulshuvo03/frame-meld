@@ -1,8 +1,8 @@
-# FrameMeld: AI Story to Video Generator
+# Jhalmo: AI Story to Video Generator
 
 ## Project Description
 
-FrameMeld is a web project where you can write your story and build a video out from it using AI, but will build everything hand in hand with AI.
+Jhalmo is a web project where you can write your story and build a video out from it using AI, but will build everything hand in hand with AI.
 The process is,
 
 1. You write your story in a text format.

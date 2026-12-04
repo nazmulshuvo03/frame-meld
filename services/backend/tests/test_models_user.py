@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from framemeld.models.user import Session, User
+from jhalmo.models.user import Session, User
 
 
 async def test_user_persists_with_generated_id_and_timestamp(db):

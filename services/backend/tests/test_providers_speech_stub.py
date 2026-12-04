@@ -3,11 +3,11 @@ import wave
 
 import pytest
 
-from framemeld.assets.service import wav_duration
-from framemeld.providers.base import ProviderRefusedError
-from framemeld.providers.speech.stub import StubSpeechProvider
-from framemeld.providers.speech.voices import VOICE_IDS, voice_for_index
-from framemeld.providers.speech.wav import SAMPLE_RATE, wrap_pcm16
+from jhalmo.assets.service import wav_duration
+from jhalmo.providers.base import ProviderRefusedError
+from jhalmo.providers.speech.stub import StubSpeechProvider
+from jhalmo.providers.speech.voices import VOICE_IDS, voice_for_index
+from jhalmo.providers.speech.wav import SAMPLE_RATE, wrap_pcm16
 
 
 async def test_the_stub_returns_a_real_wav():

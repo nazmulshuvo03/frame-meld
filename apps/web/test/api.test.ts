@@ -7,8 +7,8 @@ afterEach(() => vi.unstubAllGlobals());
  *  so the test asserts the behaviour callers actually get. */
 async function callWithFetch(fetchImpl: typeof fetch) {
   vi.stubGlobal("fetch", fetchImpl);
-  const { listMelds } = await import("@/lib/api");
-  return listMelds();
+  const { listProjects } = await import("@/lib/api");
+  return listProjects();
 }
 
 describe("request", () => {
@@ -19,13 +19,13 @@ describe("request", () => {
   });
 
   it("surfaces the server's detail string", async () => {
-    const response = new Response(JSON.stringify({ detail: "Meld not found" }), {
+    const response = new Response(JSON.stringify({ detail: "Project not found" }), {
       status: 404,
       headers: { "Content-Type": "application/json" },
     });
     await expect(callWithFetch(() => Promise.resolve(response))).rejects.toMatchObject({
       status: 404,
-      message: "Meld not found",
+      message: "Project not found",
     });
   });
 
@@ -47,7 +47,7 @@ describe("request", () => {
     vi.stubGlobal("fetch", hang);
     const { __testing } = await import("@/lib/api");
 
-    const error = await __testing.request("/melds", { timeoutMs: 50 }).catch((e: unknown) => e);
+    const error = await __testing.request("/projects", { timeoutMs: 50 }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(0);
     expect((error as ApiError).message).toMatch(/too long/);

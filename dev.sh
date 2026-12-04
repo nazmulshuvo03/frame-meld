@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Start, stop and inspect the local FrameMeld stack (Git Bash on Windows, or Linux/macOS).
+# Start, stop and inspect the local Jhalmo stack (Git Bash on Windows, or Linux/macOS).
 #
+#   ./dev.sh setup                 once: conda env, deps, .env, test DB, migrations
 #   ./dev.sh start                 everything: infra + migrate + render, api, worker, web
 #   ./dev.sh stop                  everything: the four services, then Postgres + Redis
 #   ./dev.sh up                    same as start (up/down take service names and --infra)
@@ -21,7 +22,7 @@ ROOT=$PWD
 RUN=$ROOT/var/dev
 mkdir -p "$RUN"
 
-CONDA="conda run --no-capture-output -n framemeld"
+CONDA="conda run --no-capture-output -n jhalmo"
 ORDER=(render api worker web)   # start order; stop is the reverse
 
 svc_dir()  { case $1 in render) echo services/render;; api|worker) echo services/backend;; web) echo apps/web;; esac; }
@@ -29,8 +30,8 @@ svc_port() { case $1 in render) echo 8790;; api) echo 8000;; web) echo 3000;; es
 svc_cmd()  {
   case $1 in
     render) echo "npm start";;
-    api)    echo "$CONDA uvicorn framemeld.api_main:app --reload --port 8000";;
-    worker) echo "$CONDA arq framemeld.worker.WorkerSettings";;
+    api)    echo "$CONDA uvicorn jhalmo.api_main:app --reload --port 8000";;
+    worker) echo "$CONDA arq jhalmo.worker.WorkerSettings";;
     web)    echo "npm run dev";;
   esac
 }
@@ -100,11 +101,26 @@ stop_strays() {
       taskkill //F //T //IM "$n.exe" >/dev/null 2>&1 && echo "killed stray $n" || true
     done
   else
-    pkill -f 'uvicorn framemeld|arq framemeld' 2>/dev/null && echo "killed strays" || true
+    pkill -f 'uvicorn jhalmo|arq jhalmo' 2>/dev/null && echo "killed strays" || true
   fi
 }
 
 migrate() { (cd services/backend && $CONDA alembic upgrade head); }
+
+# One-time (and safe to re-run): conda env, Python and Node deps, .env, the test DB.
+setup() {
+  conda env list | grep -q '^jhalmo ' || conda env create -f environment.yml
+  (cd services/backend && $CONDA pip install -e ".[dev]")
+  (cd services/render && npm install)
+  (cd apps/web && npm install)
+  [[ -f .env ]] || cp .env.example .env
+  docker compose up -d --wait || { echo "docker compose up failed. Is Docker Desktop running?" >&2; exit 1; }
+  docker compose exec -T postgres psql -U jhalmo -d jhalmo -tAc \
+    "SELECT 1 FROM pg_database WHERE datname = 'jhalmo_test'" | grep -q 1 \
+    || docker compose exec -T postgres createdb -U jhalmo jhalmo_test
+  migrate
+  echo; echo "Setup done. Start everything with: npm start"
+}
 
 status() {
   printf '%-8s %-8s %-8s %s\n' SERVICE STATE PID PORT
@@ -157,6 +173,7 @@ case $cmd in
     ;;
   status) status ;;
   migrate) migrate ;;
+  setup) setup ;;
   logs)
     sel=$(selected "${names[@]}")
     [[ $(echo "$sel" | wc -w) -eq 1 ]] || { echo "logs needs exactly one service name." >&2; exit 1; }

@@ -25,8 +25,8 @@ COPY src ./src
 # Paid at build time rather than inside the first request.
 RUN node -e "require('@remotion/renderer').ensureBrowser()"
 
-RUN useradd --create-home --uid 10001 framemeld && chown -R framemeld:framemeld /app
-USER framemeld
+RUN useradd --create-home --uid 10001 jhalmo && chown -R jhalmo:jhalmo /app
+USER jhalmo
 
 EXPOSE 8790
 CMD ["node", "src/server.ts"]

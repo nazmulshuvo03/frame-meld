@@ -2,14 +2,14 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const replace = vi.fn();
-const pathname = vi.hoisted(() => ({ current: "/meld/meld-1/film" }));
+const pathname = vi.hoisted(() => ({ current: "/project/project-1/film" }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace }),
   usePathname: () => pathname.current,
 }));
 
 const api = vi.hoisted(() => ({
-  getMeld: vi.fn(),
+  getProject: vi.fn(),
   getScript: vi.fn(),
   getCast: vi.fn(),
   getShots: vi.fn(),
@@ -30,7 +30,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 const { StudioShell } = await import("@/components/studio/StudioShell");
-const { default: FilmPage } = await import("@/app/meld/[id]/film/page");
+const { default: FilmPage } = await import("@/app/project/[id]/film/page");
 
 /** Render the Film page inside the shell and wait for its first load.
  *
@@ -39,7 +39,7 @@ const { default: FilmPage } = await import("@/app/meld/[id]/film/page");
 async function mount() {
   await act(async () => {
     render(
-      <StudioShell id="meld-1">
+      <StudioShell id="project-1">
         <FilmPage />
       </StudioShell>,
     );
@@ -49,9 +49,9 @@ async function mount() {
 describe("StudioShell", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    pathname.current = "/meld/meld-1/film";
-    api.getMeld.mockResolvedValue({
-      id: "meld-1",
+    pathname.current = "/project/project-1/film";
+    api.getProject.mockResolvedValue({
+      id: "project-1",
       title: "The Lighthouse",
       stage: "story",
       status: "draft",
@@ -87,7 +87,7 @@ describe("StudioShell", () => {
     for (const stage of ["Story", "Script", "Cast", "Shots", "Film"]) {
       expect(within(nav).getByRole("link", { name: new RegExp(stage) })).toHaveAttribute(
         "href",
-        `/meld/meld-1/${stage.toLowerCase()}`,
+        `/project/project-1/${stage.toLowerCase()}`,
       );
     }
     // Only the page for the current URL is on screen.
@@ -106,15 +106,15 @@ describe("StudioShell", () => {
   });
 
   it("offers Back and Next to the neighbouring stages", async () => {
-    pathname.current = "/meld/meld-1/cast";
+    pathname.current = "/project/project-1/cast";
     await mount();
     expect(await screen.findByRole("link", { name: /Next: Shots/ })).toHaveAttribute(
       "href",
-      "/meld/meld-1/shots",
+      "/project/project-1/shots",
     );
     expect(screen.getByRole("link", { name: /Back to Script/ })).toHaveAttribute(
       "href",
-      "/meld/meld-1/script",
+      "/project/project-1/script",
     );
   });
 
@@ -135,16 +135,16 @@ describe("StudioShell", () => {
 
   it("sends a signed-out user to login rather than showing an error", async () => {
     const { ApiError } = await import("@/lib/api");
-    api.getMeld.mockRejectedValue(new ApiError(401, "Not authenticated"));
+    api.getProject.mockRejectedValue(new ApiError(401, "Not authenticated"));
     await mount();
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/login"));
   });
 
-  it("sends a user to the dashboard when the Meld is not theirs", async () => {
+  it("sends a user to the dashboard when the Project is not theirs", async () => {
     const { ApiError } = await import("@/lib/api");
-    api.getMeld.mockRejectedValue(new ApiError(404, "Not found"));
+    api.getProject.mockRejectedValue(new ApiError(404, "Not found"));
     await mount();
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/melds"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/projects"));
   });
 
   it("does not poll when a render comes back already done", async () => {

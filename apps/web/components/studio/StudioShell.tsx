@@ -9,10 +9,10 @@ import { StudioSidebar, type BudgetRow, type StageMark } from "@/components/stud
 import { stageFromPath, stageIndex, timecode } from "@/components/studio/stages";
 import {
   logout,
-  renameMeld,
+  renameProject,
   type CastView,
   type FilmView,
-  type MeldDetail,
+  type ProjectDetail,
   type ScriptView,
   type ShotsView,
 } from "@/lib/api";
@@ -28,19 +28,19 @@ const StudioContext = createContext<Studio | null>(null);
  *  rendered outside the shell. */
 export function useReadyStudio(): {
   studio: Studio;
-  meld: MeldDetail;
+  project: ProjectDetail;
   script: ScriptView;
   cast: CastView;
   shots: ShotsView;
   film: FilmView;
 } {
   const studio = useContext(StudioContext);
-  if (!studio?.meld || !studio.script || !studio.cast || !studio.shots || !studio.film) {
+  if (!studio?.project || !studio.script || !studio.cast || !studio.shots || !studio.film) {
     throw new Error("useReadyStudio was used outside a loaded StudioShell.");
   }
   return {
     studio,
-    meld: studio.meld,
+    project: studio.project,
     script: studio.script,
     cast: studio.cast,
     shots: studio.shots,
@@ -58,11 +58,11 @@ function plural(count: number, one: string, many = `${one}s`): string {
  *
  * It lives in the route's layout, so it survives moving between stages. That
  * is what keeps a running job's progress, the credit balance and the loaded
- * Meld in place while the page itself changes underneath.
+ * Project in place while the page itself changes underneath.
  */
 export function StudioShell({ id, children }: { id: string; children: ReactNode }) {
   const studio = useStudio(id);
-  const { meld, script, cast, shots, film, loadError, actionError, notice, quotes } = studio;
+  const { project, script, cast, shots, film, loadError, actionError, notice, quotes } = studio;
   const current = stageFromPath(usePathname());
   const router = useRouter();
 
@@ -88,11 +88,11 @@ export function StudioShell({ id, children }: { id: string; children: ReactNode 
     );
   }
 
-  if (!meld || !script || !cast || !shots || !film) {
+  if (!project || !script || !cast || !shots || !film) {
     return <main className="mx-auto max-w-5xl p-8 text-sm text-muted">Loading…</main>;
   }
 
-  const words = meld.story?.text.trim() ? meld.story.text.trim().split(/\s+/).length : 0;
+  const words = project.story?.text.trim() ? project.story.text.trim().split(/\s+/).length : 0;
   const scriptShots = script.scenes.reduce((total, scene) => total + scene.shots.length, 0);
   const lines = shots.shots.filter(speakable);
   const unvoiced = lines.filter((shot) => !shot.audio?.asset_id).length;
@@ -150,7 +150,7 @@ export function StudioShell({ id, children }: { id: string; children: ReactNode 
   return (
     <StudioContext.Provider value={studio}>
       <StudioHeader
-        title={meld.title}
+        title={project.title}
         durationSec={film.duration_sec}
         shotCount={film.shot_count}
         balance={studio.balance}
@@ -160,9 +160,9 @@ export function StudioShell({ id, children }: { id: string; children: ReactNode 
         cancelError={studio.cancelError}
         onStop={studio.stopEverything}
         onRename={(title) => {
-          studio.setMeld((current) => (current ? { ...current, title } : current));
-          renameMeld(id, title).catch(() => {
-            studio.setActionError("Couldn't rename this Meld. Try again.");
+          studio.setProject((current) => (current ? { ...current, title } : current));
+          renameProject(id, title).catch(() => {
+            studio.setActionError("Couldn't rename this Project. Try again.");
             void studio.loadAll();
           });
         }}
@@ -176,7 +176,7 @@ export function StudioShell({ id, children }: { id: string; children: ReactNode 
 
       <div className="grid flex-1 lg:grid-cols-[248px_minmax(0,1fr)]">
         <StudioSidebar
-          meldId={id}
+          projectId={id}
           stages={stages}
           current={current}
           budget={budget}
@@ -204,7 +204,7 @@ export function StudioShell({ id, children }: { id: string; children: ReactNode 
             </div>
           </main>
 
-          <StageFooter meldId={id} current={current} />
+          <StageFooter projectId={id} current={current} />
         </div>
       </div>
     </StudioContext.Provider>

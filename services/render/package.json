@@ -1,5 +1,5 @@
 {
-  "name": "framemeld-render",
+  "name": "jhalmo-render",
   "version": "0.1.0",
   "private": true,
   "description": "Stateless Remotion render service. Takes a scene spec, returns an MP4.",

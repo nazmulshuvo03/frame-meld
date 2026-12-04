@@ -6,14 +6,14 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from framemeld.config import settings
-from framemeld.providers.base import (
+from jhalmo.config import settings
+from jhalmo.providers.base import (
     ProviderRefusedError,
     ProviderResponseError,
     ProviderTransportError,
 )
-from framemeld.providers.images.gemini import GeminiImageProvider
-from framemeld.providers.images.stub import solid_png
+from jhalmo.providers.images.gemini import GeminiImageProvider
+from jhalmo.providers.images.stub import solid_png
 
 _KEY = "test-image-key"
 
@@ -207,11 +207,11 @@ async def test_a_missing_key_refuses_to_construct(monkeypatch):
 
 
 @pytest.mark.skipif(
-    not os.getenv("FRAMEMELD_LIVE_IMAGE"),
-    reason="set FRAMEMELD_LIVE_IMAGE=1 to call the real image API (this spends money)",
+    not os.getenv("JHALMO_LIVE_IMAGE"),
+    reason="set JHALMO_LIVE_IMAGE=1 to call the real image API (this spends money)",
 )
 async def test_the_real_api_draws_something():
-    """Separate env var from FRAMEMELD_LIVE_LLM, deliberately: the text
+    """Separate env var from JHALMO_LIVE_LLM, deliberately: the text
     live test is free on the Flash-Lite tier, and this one is not.
 
     This has never been run green -- image generation has zero free-tier
@@ -219,7 +219,7 @@ async def test_the_real_api_draws_something():
     docstring). It is the check that confirms the success-path wire format,
     so run it first thing after enabling billing.
     """
-    from framemeld.assets.service import png_dimensions
+    from jhalmo.assets.service import png_dimensions
 
     assert settings.gemini_api_key, "GEMINI_API_KEY is not set"
     result = await GeminiImageProvider().generate(

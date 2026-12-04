@@ -67,7 +67,7 @@ live test, not left to be discovered.
 **To close it:** enable billing on the key's project, then run
 
 ```bash
-FRAMEMELD_LIVE_IMAGE=1 conda run --no-capture-output -n framemeld \
+JHALMO_LIVE_IMAGE=1 conda run --no-capture-output -n jhalmo \
     pytest tests/test_providers_image_gemini.py -q
 ```
 
@@ -108,8 +108,8 @@ in the test, and each is fixed in the committed version:
   `test_assets.py`, `test_cast_generation.py`). Refreshing an expired attribute is
   synchronous IO, which raises `MissingGreenlet` on an `AsyncSession`. Fixed by reading the
   ids before expiring, or by re-querying.
-- **One expected a flush to raise on `uq_characters_meld_order`.** That constraint is
-  `DEFERRABLE INITIALLY DEFERRED` — the same shape as `uq_scenes_meld_order`, and
+- **One expected a flush to raise on `uq_characters_project_order`.** That constraint is
+  `DEFERRABLE INITIALLY DEFERRED` — the same shape as `uq_scenes_project_order`, and
   deliberately so, for a future reorder — which means it is only checked at commit. Fixed
   with `SET CONSTRAINTS ALL IMMEDIATE` inside the test's transaction, which is the precise
   way to check a deferred constraint without committing.
@@ -137,7 +137,7 @@ sentence" — looked more principled and was much worse: in ordinary prose most 
 names introduce their own sentence, so it discarded nearly every real name and fell back to
 a one-character cast. Replaced with capitalised words minus a small stoplist.
 
-**`_RejectsExplicitNull` was moved, not copied,** to `framemeld/schemas_shared.py`. Its
+**`_RejectsExplicitNull` was moved, not copied,** to `jhalmo/schemas_shared.py`. Its
 docstring explains a pydantic subtlety about `exclude_unset` versus explicit nulls that must
 not exist in two versions that can drift apart.
 
@@ -210,7 +210,7 @@ the browser showed.
 calls for destroying the volume to prove the migration chain builds the schema from nothing
 — a gap M2 left open and explicitly asked not to leave open twice. Destroying the developer's
 dev database is not necessary to prove that, so instead: created an empty
-`framemeld_migrationcheck` database, ran `alembic upgrade head` against it (all six
+`jhalmo_migrationcheck` database, ran `alembic upgrade head` against it (all six
 migrations applied in order, from nothing), confirmed the 11 expected tables, ran
 `alembic check` (**"No new upgrade operations detected"** — no drift between the chain and
 the models), and dropped it. **The M2 gap is now closed**, non-destructively, and the check
@@ -248,7 +248,7 @@ account, cold.
 ## Test counts at close
 
 - Backend: **410 passed, 3 skipped** (the three skips are opt-in live-API calls:
-  `FRAMEMELD_LIVE_LLM` for the two text adapters, `FRAMEMELD_LIVE_IMAGE` for the image one).
+  `JHALMO_LIVE_LLM` for the two text adapters, `JHALMO_LIVE_IMAGE` for the image one).
   `ruff check` and `ruff format --check` clean.
 - Frontend: **20 passed** (11 `useAutosave`, 4 API client, 5 `QuoteButton`).
   `tsc --noEmit`, `eslint` and `next build` all clean.

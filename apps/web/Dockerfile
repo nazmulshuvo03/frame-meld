@@ -24,8 +24,8 @@ COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 
-RUN useradd --create-home --uid 10001 framemeld && chown -R framemeld:framemeld /app
-USER framemeld
+RUN useradd --create-home --uid 10001 jhalmo && chown -R jhalmo:jhalmo /app
+USER jhalmo
 
 EXPOSE 3000
 ENV PORT=3000 HOSTNAME=0.0.0.0

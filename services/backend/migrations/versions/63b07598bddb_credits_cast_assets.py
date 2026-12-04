@@ -40,7 +40,7 @@ def upgrade() -> None:
     op.create_index(op.f('ix_assets_user_id'), 'assets', ['user_id'], unique=False)
     op.create_table('characters',
     sa.Column('id', sa.UUID(), nullable=False),
-    sa.Column('meld_id', sa.UUID(), nullable=False),
+    sa.Column('project_id', sa.UUID(), nullable=False),
     sa.Column('order_index', sa.Integer(), nullable=False),
     sa.Column('name', sa.String(length=120), nullable=False),
     sa.Column('role', sa.Enum('lead', 'supporting', 'background', name='character_role', native_enum=False, create_constraint=True, length=20), nullable=False),
@@ -52,11 +52,11 @@ def upgrade() -> None:
     sa.Column('state', sa.Enum('empty', 'generating', 'fresh', 'stale', 'failed', name='character_state', native_enum=False, create_constraint=True, length=20), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-    sa.ForeignKeyConstraint(['meld_id'], ['melds.id'], ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('meld_id', 'order_index', deferrable=True, initially='DEFERRED', name='uq_characters_meld_order')
+    sa.UniqueConstraint('project_id', 'order_index', deferrable=True, initially='DEFERRED', name='uq_characters_project_order')
     )
-    op.create_index(op.f('ix_characters_meld_id'), 'characters', ['meld_id'], unique=False)
+    op.create_index(op.f('ix_characters_project_id'), 'characters', ['project_id'], unique=False)
     op.create_table('character_images',
     sa.Column('id', sa.UUID(), nullable=False),
     sa.Column('character_id', sa.UUID(), nullable=False),
@@ -83,11 +83,11 @@ def upgrade() -> None:
     sa.Column('delta', sa.Integer(), nullable=False),
     sa.Column('kind', sa.Enum('purchase', 'grant', 'hold', 'settle', 'refund', name='credit_ledger_kind', native_enum=False, create_constraint=True, length=20), nullable=False),
     sa.Column('job_id', sa.UUID(), nullable=True),
-    sa.Column('meld_id', sa.UUID(), nullable=True),
+    sa.Column('project_id', sa.UUID(), nullable=True),
     sa.Column('description', sa.String(length=200), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.ForeignKeyConstraint(['job_id'], ['jobs.id'], ondelete='SET NULL'),
-    sa.ForeignKeyConstraint(['meld_id'], ['melds.id'], ondelete='SET NULL'),
+    sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ondelete='SET NULL'),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
@@ -108,7 +108,7 @@ def downgrade() -> None:
     op.drop_table('credit_ledger')
     op.drop_index(op.f('ix_character_images_character_id'), table_name='character_images')
     op.drop_table('character_images')
-    op.drop_index(op.f('ix_characters_meld_id'), table_name='characters')
+    op.drop_index(op.f('ix_characters_project_id'), table_name='characters')
     op.drop_table('characters')
     op.drop_index(op.f('ix_assets_user_id'), table_name='assets')
     op.drop_index(op.f('ix_assets_sha256'), table_name='assets')

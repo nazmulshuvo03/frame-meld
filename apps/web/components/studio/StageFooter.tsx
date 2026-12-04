@@ -9,7 +9,7 @@ import { STAGES, stageHref, stageIndex, type StageId } from "@/components/studio
  *  Pinned rather than placed at the end of the page: a stage can be several
  *  screens long, and the way to the next one should not depend on how far
  *  down you have scrolled. */
-export function StageFooter({ meldId, current }: { meldId: string; current: StageId }) {
+export function StageFooter({ projectId, current }: { projectId: string; current: StageId }) {
   const index = stageIndex(current);
   const previous = STAGES[index - 1];
   const next = STAGES[index + 1];
@@ -18,7 +18,7 @@ export function StageFooter({ meldId, current }: { meldId: string; current: Stag
     <footer className="sticky bottom-0 z-20 grid grid-cols-[1fr_auto_1fr] items-center gap-4 border-t border-subtle bg-background px-5 py-3 lg:px-10">
       <div>
         {previous && (
-          <Link href={stageHref(meldId, previous.id)} className="btn">
+          <Link href={stageHref(projectId, previous.id)} className="btn">
             <span aria-hidden>←</span>
             <span>
               <span className="sr-only">Back to </span>
@@ -40,7 +40,7 @@ export function StageFooter({ meldId, current }: { meldId: string; current: Stag
 
       <div className="flex justify-end">
         {next && (
-          <Link href={stageHref(meldId, next.id)} className="btn btn-primary blueprint">
+          <Link href={stageHref(projectId, next.id)} className="btn btn-primary blueprint">
             Next: {next.label} <span aria-hidden>→</span>
           </Link>
         )}

@@ -2,7 +2,7 @@ import datetime
 
 import pytest
 
-from framemeld.hashing import canonical_hash
+from jhalmo.hashing import canonical_hash
 
 
 def test_returns_64_char_lowercase_hex():

@@ -5,22 +5,22 @@ import pytest
 from sqlalchemy import select
 from test_render_api import _user_id, drawn, scripted
 
-from framemeld.assets.service import wav_duration
-from framemeld.config import settings
-from framemeld.credits.service import balance
-from framemeld.models.asset import Asset
-from framemeld.models.job import Job, JobState
-from framemeld.models.render import Render
-from framemeld.models.script import ArtifactState
-from framemeld.models.shots import AudioClip, AudioOwnerType
-from framemeld.providers.base import (
+from jhalmo.assets.service import wav_duration
+from jhalmo.config import settings
+from jhalmo.credits.service import balance
+from jhalmo.models.asset import Asset
+from jhalmo.models.job import Job, JobState
+from jhalmo.models.render import Render
+from jhalmo.models.script import ArtifactState
+from jhalmo.models.shots import AudioClip, AudioOwnerType
+from jhalmo.providers.base import (
     ProviderRefusedError,
     ProviderResponseError,
     ProviderTransportError,
 )
-from framemeld.render.client import HttpRenderClient
-from framemeld.storage.registry import get_storage
-from framemeld.worker import run_generate_music, run_render_preview
+from jhalmo.render.client import HttpRenderClient
+from jhalmo.storage.registry import get_storage
+from jhalmo.worker import run_generate_music, run_render_preview
 
 #: A tiny but structurally real MP4 header. The worker stores whatever it is
 #: handed, so the bytes only have to be distinguishable and non-empty.
@@ -50,14 +50,14 @@ class _FakeRenderClient:
 
 
 async def test_music_is_recorded_stored_and_measured(logged_in, db):
-    meld_id = await scripted(logged_in, db)
-    started = await logged_in.post(f"/melds/{meld_id}/film/music")
+    project_id = await scripted(logged_in, db)
+    started = await logged_in.post(f"/projects/{project_id}/film/music")
 
     outcome = await run_generate_music(db, uuid.UUID(started.json()["id"]))
     assert outcome.state is JobState.SUCCEEDED
 
     clip = (
-        await db.execute(select(AudioClip).where(AudioClip.owner_type == AudioOwnerType.MELD))
+        await db.execute(select(AudioClip).where(AudioClip.owner_type == AudioOwnerType.PROJECT))
     ).scalar_one()
     assert clip.state is ArtifactState.FRESH
     assert clip.asset_id is not None
@@ -72,20 +72,20 @@ async def test_music_is_recorded_stored_and_measured(logged_in, db):
 
 
 async def test_the_score_is_as_long_as_the_film(logged_in, db):
-    meld_id = await scripted(logged_in, db)
-    expected = (await logged_in.get(f"/melds/{meld_id}/film")).json()["duration_sec"]
+    project_id = await scripted(logged_in, db)
+    expected = (await logged_in.get(f"/projects/{project_id}/film")).json()["duration_sec"]
 
-    started = await logged_in.post(f"/melds/{meld_id}/film/music")
+    started = await logged_in.post(f"/projects/{project_id}/film/music")
     await run_generate_music(db, uuid.UUID(started.json()["id"]))
 
     clip = (
-        await db.execute(select(AudioClip).where(AudioClip.owner_type == AudioOwnerType.MELD))
+        await db.execute(select(AudioClip).where(AudioClip.owner_type == AudioOwnerType.PROJECT))
     ).scalar_one()
     assert float(clip.duration_sec or 0) == pytest.approx(round(expected), abs=1)
 
 
 async def test_a_refused_score_refunds_in_full(logged_in, db, monkeypatch):
-    meld_id = await scripted(logged_in, db)
+    project_id = await scripted(logged_in, db)
     before = await balance(db, await _user_id(db))
 
     class _Refusing:
@@ -94,8 +94,8 @@ async def test_a_refused_score_refunds_in_full(logged_in, db, monkeypatch):
         async def compose(self, *, prompt, duration_sec, params):
             raise ProviderRefusedError("No.")
 
-    monkeypatch.setattr("framemeld.worker.get_music_provider", lambda: _Refusing())
-    started = await logged_in.post(f"/melds/{meld_id}/film/music")
+    monkeypatch.setattr("jhalmo.worker.get_music_provider", lambda: _Refusing())
+    started = await logged_in.post(f"/projects/{project_id}/film/music")
     outcome = await run_generate_music(db, uuid.UUID(started.json()["id"]))
 
     assert outcome.state is JobState.FAILED
@@ -107,15 +107,15 @@ async def test_a_refused_score_refunds_in_full(logged_in, db, monkeypatch):
 
 
 async def test_a_preview_is_rendered_stored_and_described(logged_in, db, monkeypatch):
-    meld_id = await drawn(logged_in, db)
+    project_id = await drawn(logged_in, db)
     client = _FakeRenderClient()
-    monkeypatch.setattr("framemeld.worker.get_render_client", lambda: client)
+    monkeypatch.setattr("jhalmo.worker.get_render_client", lambda: client)
 
-    started = await logged_in.post(f"/melds/{meld_id}/film/preview")
+    started = await logged_in.post(f"/projects/{project_id}/film/preview")
     outcome = await run_render_preview(db, uuid.UUID(started.json()["id"]))
     assert outcome.state is JobState.SUCCEEDED
 
-    render = (await db.execute(select(Render).where(Render.meld_id == meld_id))).scalar_one()
+    render = (await db.execute(select(Render).where(Render.project_id == project_id))).scalar_one()
     assert render.state is ArtifactState.FRESH
     assert render.asset_id is not None
     assert render.resolution == "1280x720"
@@ -130,11 +130,11 @@ async def test_a_preview_is_rendered_stored_and_described(logged_in, db, monkeyp
 async def test_the_render_service_receives_signed_urls_it_can_fetch(logged_in, db, monkeypatch):
     """The point of M5-D1. The render service has no cookie, so an
     unsigned URL would 401 on every still and the film would be black."""
-    meld_id = await drawn(logged_in, db)
+    project_id = await drawn(logged_in, db)
     client = _FakeRenderClient()
-    monkeypatch.setattr("framemeld.worker.get_render_client", lambda: client)
+    monkeypatch.setattr("jhalmo.worker.get_render_client", lambda: client)
 
-    started = await logged_in.post(f"/melds/{meld_id}/film/preview")
+    started = await logged_in.post(f"/projects/{project_id}/film/preview")
     await run_render_preview(db, uuid.UUID(started.json()["id"]))
     await db.commit()
 
@@ -148,26 +148,26 @@ async def test_the_render_service_receives_signed_urls_it_can_fetch(logged_in, d
 
 async def test_the_stored_spec_holds_no_signed_urls(logged_in, db, monkeypatch):
     """A stored signature is a stored credential that also expires."""
-    meld_id = await drawn(logged_in, db)
-    monkeypatch.setattr("framemeld.worker.get_render_client", lambda: _FakeRenderClient())
+    project_id = await drawn(logged_in, db)
+    monkeypatch.setattr("jhalmo.worker.get_render_client", lambda: _FakeRenderClient())
 
-    started = await logged_in.post(f"/melds/{meld_id}/film/preview")
+    started = await logged_in.post(f"/projects/{project_id}/film/preview")
     await run_render_preview(db, uuid.UUID(started.json()["id"]))
 
-    render = (await db.execute(select(Render).where(Render.meld_id == meld_id))).scalar_one()
+    render = (await db.execute(select(Render).where(Render.project_id == project_id))).scalar_one()
     assert "sig=" not in str(render.scene_spec)
     assert "http" not in str(render.scene_spec)
 
 
 async def test_the_music_reaches_the_film(logged_in, db, monkeypatch):
-    meld_id = await drawn(logged_in, db)
-    music = await logged_in.post(f"/melds/{meld_id}/film/music")
+    project_id = await drawn(logged_in, db)
+    music = await logged_in.post(f"/projects/{project_id}/film/music")
     await run_generate_music(db, uuid.UUID(music.json()["id"]))
     await db.commit()
 
     client = _FakeRenderClient()
-    monkeypatch.setattr("framemeld.worker.get_render_client", lambda: client)
-    started = await logged_in.post(f"/melds/{meld_id}/film/preview")
+    monkeypatch.setattr("jhalmo.worker.get_render_client", lambda: client)
+    started = await logged_in.post(f"/projects/{project_id}/film/preview")
     await run_render_preview(db, uuid.UUID(started.json()["id"]))
 
     assert client.specs[0]["music_url"] is not None
@@ -180,12 +180,14 @@ async def test_a_film_edited_mid_render_is_refused_rather_than_mislabelled(
 ):
     """The job carries the key it was queued under. Rendering an edited
     film under it would leave a render claiming to be something it is not."""
-    meld_id = await drawn(logged_in, db)
-    monkeypatch.setattr("framemeld.worker.get_render_client", lambda: _FakeRenderClient())
-    started = await logged_in.post(f"/melds/{meld_id}/film/preview")
+    project_id = await drawn(logged_in, db)
+    monkeypatch.setattr("jhalmo.worker.get_render_client", lambda: _FakeRenderClient())
+    started = await logged_in.post(f"/projects/{project_id}/film/preview")
 
-    shot = (await logged_in.get(f"/melds/{meld_id}/shots")).json()["shots"][0]
-    await logged_in.patch(f"/melds/{meld_id}/shots/{shot['id']}", json={"duration_sec": "1.5"})
+    shot = (await logged_in.get(f"/projects/{project_id}/shots")).json()["shots"][0]
+    await logged_in.patch(
+        f"/projects/{project_id}/shots/{shot['id']}", json={"duration_sec": "1.5"}
+    )
     await db.commit()
 
     outcome = await run_render_preview(db, uuid.UUID(started.json()["id"]))
@@ -198,12 +200,12 @@ async def test_a_film_edited_mid_render_is_refused_rather_than_mislabelled(
 
 
 async def test_a_render_service_outage_is_retried_then_terminal(logged_in, db, monkeypatch):
-    meld_id = await drawn(logged_in, db)
+    project_id = await drawn(logged_in, db)
     monkeypatch.setattr(
-        "framemeld.worker.get_render_client",
+        "jhalmo.worker.get_render_client",
         lambda: _FakeRenderClient(ProviderTransportError("down")),
     )
-    started = await logged_in.post(f"/melds/{meld_id}/film/preview")
+    started = await logged_in.post(f"/projects/{project_id}/film/preview")
     job_id = uuid.UUID(started.json()["id"])
 
     first = await run_render_preview(db, job_id)
@@ -216,18 +218,18 @@ async def test_a_render_service_outage_is_retried_then_terminal(logged_in, db, m
     assert third.state is JobState.FAILED
     assert third.retryable is False
 
-    render = (await db.execute(select(Render).where(Render.meld_id == meld_id))).scalar_one()
+    render = (await db.execute(select(Render).where(Render.project_id == project_id))).scalar_one()
     assert render.state is ArtifactState.FAILED
 
 
 async def test_a_failed_render_costs_nothing_because_nothing_was_held(logged_in, db, monkeypatch):
-    meld_id = await drawn(logged_in, db)
+    project_id = await drawn(logged_in, db)
     before = await balance(db, await _user_id(db))
     monkeypatch.setattr(
-        "framemeld.worker.get_render_client",
+        "jhalmo.worker.get_render_client",
         lambda: _FakeRenderClient(ProviderResponseError("the render failed")),
     )
-    started = await logged_in.post(f"/melds/{meld_id}/film/preview")
+    started = await logged_in.post(f"/projects/{project_id}/film/preview")
     await run_render_preview(db, uuid.UUID(started.json()["id"]))
 
     assert await balance(db, await _user_id(db)) == before
@@ -337,11 +339,11 @@ async def test_a_render_records_its_progress_on_the_job(logged_in, db, monkeypat
     what this asserts, by reading the job back through a session the job's
     own transaction is not holding.
     """
-    meld_id = await drawn(logged_in, db)
+    project_id = await drawn(logged_in, db)
     client = _FakeRenderClient(progress=(0, 37, 88))
-    monkeypatch.setattr("framemeld.worker.get_render_client", lambda: client)
+    monkeypatch.setattr("jhalmo.worker.get_render_client", lambda: client)
 
-    started = await logged_in.post(f"/melds/{meld_id}/film/preview")
+    started = await logged_in.post(f"/projects/{project_id}/film/preview")
     job_id = uuid.UUID(started.json()["id"])
 
     outcome = await run_render_preview(db, job_id)
@@ -355,8 +357,8 @@ async def test_a_job_that_cannot_report_progress_leaves_it_null(logged_in, db):
     """NULL and 0 are different facts: "this kind has no notion of progress"
     versus "this render has not started". A UI that cannot tell them apart
     shows a 0% bar on a job that will never move."""
-    meld_id = await scripted(logged_in, db)
-    started = await logged_in.post(f"/melds/{meld_id}/film/music")
+    project_id = await scripted(logged_in, db)
+    started = await logged_in.post(f"/projects/{project_id}/film/music")
 
     job_id = uuid.UUID(started.json()["id"])
     await run_generate_music(db, job_id)

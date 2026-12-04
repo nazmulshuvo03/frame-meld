@@ -1,11 +1,11 @@
-# FrameMeld
+# Jhalmo
 
 Turn a written story into a short AI-generated film.
 
-A **Meld** is the container a user creates and moves through five stages:
+A **Project** is the container a user creates and moves through five stages:
 Story → Script → Cast → Shots → Film.
 
-- **Design spec:** [docs/superpowers/specs/2026-09-09-framemeld-design.md](docs/superpowers/specs/2026-09-09-framemeld-design.md)
+- **Design spec:** [docs/superpowers/specs/2026-09-09-jhalmo-design.md](docs/superpowers/specs/2026-09-09-jhalmo-design.md)
 - **Plans:** [docs/superpowers/plans/](docs/superpowers/plans/)
 - **Where this is and what is left:** [docs/superpowers/STATUS.md](docs/superpowers/STATUS.md)
 
@@ -80,20 +80,20 @@ What's verified and how:
 
 | Path | What |
 |---|---|
-| `services/backend` | FastAPI api and the arq worker (`framemeld.worker`) |
-| `services/backend/src/framemeld/credits` | pricing table, and the ledger's four operations |
-| `services/backend/src/framemeld/cast` | character hashing, extraction, the Cast API |
-| `services/backend/src/framemeld/storage` | the `Storage` protocol and the local-disk backend |
-| `services/backend/src/framemeld/assets` | the file registry and the authenticated asset route |
-| `services/backend/src/framemeld/moderation` | the classifier that gates generation before a hold |
-| `services/backend/src/framemeld/shots` | shot/character casting, the multi-parent hash, the Shots API |
-| `services/backend/src/framemeld/providers/images` | `ImageProvider`, its stub, and the Gemini adapter |
-| `services/backend/src/framemeld/providers/speech` | `SpeechProvider`, the voice list, its stub, and the Gemini TTS adapter |
-| `services/backend/src/framemeld/providers/music` | `MusicProvider`, its stub, and the Lyria adapter |
-| `services/backend/src/framemeld/providers/video` | `VideoProvider`, an ffmpeg-backed stub, and the Veo adapter |
-| `services/backend/src/framemeld/render` | scene spec assembly, the render hashes, the HTTP client for the render service, the Film API |
+| `services/backend` | FastAPI api and the arq worker (`jhalmo.worker`) |
+| `services/backend/src/jhalmo/credits` | pricing table, and the ledger's four operations |
+| `services/backend/src/jhalmo/cast` | character hashing, extraction, the Cast API |
+| `services/backend/src/jhalmo/storage` | the `Storage` protocol and the local-disk backend |
+| `services/backend/src/jhalmo/assets` | the file registry and the authenticated asset route |
+| `services/backend/src/jhalmo/moderation` | the classifier that gates generation before a hold |
+| `services/backend/src/jhalmo/shots` | shot/character casting, the multi-parent hash, the Shots API |
+| `services/backend/src/jhalmo/providers/images` | `ImageProvider`, its stub, and the Gemini adapter |
+| `services/backend/src/jhalmo/providers/speech` | `SpeechProvider`, the voice list, its stub, and the Gemini TTS adapter |
+| `services/backend/src/jhalmo/providers/music` | `MusicProvider`, its stub, and the Lyria adapter |
+| `services/backend/src/jhalmo/providers/video` | `VideoProvider`, an ffmpeg-backed stub, and the Veo adapter |
+| `services/backend/src/jhalmo/render` | scene spec assembly, the render hashes, the HTTP client for the render service, the Film API |
 | `services/render` | The Remotion render service: a scene spec in, an MP4 out. No database, no auth, no knowledge of users (spec §3.1) |
-| `apps/web` | Next.js frontend — signup/login, Meld list, story editor, Script page, Cast page, Shots page, Film page |
+| `apps/web` | Next.js frontend — signup/login, Project list, story editor, Script page, Cast page, Shots page, Film page |
 | `docs/superpowers/specs` | Design spec |
 | `docs/superpowers/plans` | Per-milestone implementation plans |
 | `docs/superpowers/m1-decisions.md` … `m6-decisions.md` | Execution ledgers — the *why* behind non-obvious code |
@@ -102,7 +102,22 @@ What's verified and how:
 ## Running locally
 
 Requires Docker, conda (miniconda is fine), and Node 20+ (developed and
-tested against Node v25.9.0 with Next.js 16.3.4 / React 19.2.8).
+tested against Node v25.9.0 with Next.js 16.3.4 / React 19.2.8). On Windows, Git
+for Windows too (its Git Bash runs `dev.sh`).
+
+From the repo root, in any shell (PowerShell included):
+
+```bash
+npm run setup     # once: conda env, Python + Node deps, .env, test DB, migrations
+npm start         # Postgres + Redis, migrations, then render, api, worker, web
+npm stop          # everything, including Postgres + Redis
+npm run status    # what is running
+npm run logs -- worker
+```
+
+App: http://localhost:3000 · API docs: http://localhost:8000/docs. These wrap
+[`dev.sh`](dev.sh), which has more (`restart api worker`, `down` without `--infra`).
+The manual steps below are what it does.
 
 `environment.yml` lives at the **repo root** (not `services/backend`) — it only pins the
 conda-managed Python interpreter; every project dependency is installed from
@@ -111,17 +126,17 @@ conda-managed Python interpreter; every project dependency is installed from
 ```bash
 cp .env.example .env
 docker compose up -d --wait
-docker compose exec postgres createdb -U framemeld framemeld_test  # once
+docker compose exec postgres createdb -U jhalmo jhalmo_test  # once
 
-conda env create -f environment.yml   # once; creates the `framemeld` env, from the repo root
+conda env create -f environment.yml   # once; creates the `jhalmo` env, from the repo root
 cd services/backend
-conda run --no-capture-output -n framemeld pip install -e ".[dev]"
-conda run --no-capture-output -n framemeld alembic upgrade head
-conda run --no-capture-output -n framemeld uvicorn framemeld.api_main:app --reload --port 8000
+conda run --no-capture-output -n jhalmo pip install -e ".[dev]"
+conda run --no-capture-output -n jhalmo alembic upgrade head
+conda run --no-capture-output -n jhalmo uvicorn jhalmo.api_main:app --reload --port 8000
 
 # in a second terminal — the arq worker, required from M2 on for generation
 cd services/backend
-conda run --no-capture-output -n framemeld arq framemeld.worker.WorkerSettings
+conda run --no-capture-output -n jhalmo arq jhalmo.worker.WorkerSettings
 
 # in a third terminal — the Remotion render service, required from M5 on for previews
 cd services/render && npm install && npm start
@@ -151,14 +166,14 @@ confirm exactly one of each. A job's `cost_usd` is the cheapest way to tell whic
 actually ran: zero means the stub.
 
 `alembic upgrade head` applies nine migrations, in order: `7d9b40163474` (users and
-sessions), `8cea41eb5150` (melds and stories), `4440a9739020` (renames
+sessions), `8cea41eb5150` (projects and stories), `4440a9739020` (renames
 `stories.input_hash` to `content_hash`), `cd586f9b74e2` (scenes, shots, jobs),
 `63b07598bddb` (credits, cast, assets, `jobs.cost_usd`), `abc2ff5e822a`
-(`melds.moderation_hash`), `77f9548e4df1` (`shot_characters`, `shot_images`, `audio_clips`,
+(`projects.moderation_hash`), `77f9548e4df1` (`shot_characters`, `shot_images`, `audio_clips`,
 and a hand-written widening of the `job_kind` CHECK — autogenerate does not diff a CHECK
 body, so a new job kind produces no migration at all unless you write it), and
 `ca0a9cfdfb6b` (`renders`) and `782fe8813ebd` (`shot_clips`). The last two needed **no** enum work: `generate_music`,
-`render_preview`, `AudioKind.MUSIC` and `AudioOwnerType.MELD` were all declared in their
+`render_preview`, `AudioKind.MUSIC` and `AudioOwnerType.PROJECT` were all declared in their
 CHECK constraints a milestone or more before anything wrote them, which is exactly the cost
 `77f9548e4df1` had to pay for a value that was not.
 
@@ -169,8 +184,8 @@ post-M6 — so top up by hand:
 
 ```bash
 cd services/backend
-conda run --no-capture-output -n framemeld \
-    python -m framemeld.scripts.grant_credits someone@example.com 500
+conda run --no-capture-output -n jhalmo \
+    python -m jhalmo.scripts.grant_credits someone@example.com 500
 ```
 
 It refuses a negative amount rather than doubling as a clawback.
@@ -218,7 +233,7 @@ Five stages, each its own page, each one a link forward from the last. Nothing
 is ever destroyed by going back: an edit marks downstream work **out of date**
 rather than deleting it, and reverting the edit makes it fresh again for free.
 
-1. **Story** — `/melds`, then *New Meld*. Type prose into the editor. It
+1. **Story** — `/projects`, then *New Project*. Type prose into the editor. It
    autosaves ~800 ms after you stop typing; close the tab whenever.
 2. **Script** — *Generate the script*. The LLM turns the story into scenes and
    shots, each with an image prompt, a motion prompt, a duration (≤ 5 s, a hard
@@ -261,15 +276,15 @@ adapters have ever returned a successful response.
 
 ```bash
 cd services/backend
-conda run --no-capture-output -n framemeld pytest -v
-conda run --no-capture-output -n framemeld ruff check src tests
-conda run --no-capture-output -n framemeld ruff format --check src tests
+conda run --no-capture-output -n jhalmo pytest -v
+conda run --no-capture-output -n jhalmo ruff check src tests
+conda run --no-capture-output -n jhalmo ruff format --check src tests
 ```
 
 `pytest` passes: **624 passed, 4 skipped**. All four skips are opt-in live-API calls:
-`FRAMEMELD_LIVE_LLM=1` for `test_providers_openrouter.py` / `test_providers_gemini.py`,
-`FRAMEMELD_LIVE_IMAGE=1` for `test_providers_image_gemini.py` (a separate flag, because that
-one spends money), and `FRAMEMELD_LIVE_SPEECH=1` for `test_providers_speech_gemini.py`.
+`JHALMO_LIVE_LLM=1` for `test_providers_openrouter.py` / `test_providers_gemini.py`,
+`JHALMO_LIVE_IMAGE=1` for `test_providers_image_gemini.py` (a separate flag, because that
+one spends money), and `JHALMO_LIVE_SPEECH=1` for `test_providers_speech_gemini.py`.
 `ruff check` and `ruff format --check` are both clean.
 
 Every test always runs against the deterministic stub providers regardless of `.env` —
@@ -281,13 +296,13 @@ To prove the migration chain still builds the schema from nothing, without destr
 dev data:
 
 ```bash
-docker compose exec postgres psql -U framemeld -d postgres -c "CREATE DATABASE framemeld_migrationcheck"
+docker compose exec postgres psql -U jhalmo -d postgres -c "CREATE DATABASE jhalmo_migrationcheck"
 cd services/backend
-DATABASE_URL="postgresql+asyncpg://framemeld:framemeld@localhost:5432/framemeld_migrationcheck" \
-    conda run --no-capture-output -n framemeld alembic upgrade head
-DATABASE_URL="postgresql+asyncpg://framemeld:framemeld@localhost:5432/framemeld_migrationcheck" \
-    conda run --no-capture-output -n framemeld alembic check
-docker compose exec postgres psql -U framemeld -d postgres -c "DROP DATABASE framemeld_migrationcheck"
+DATABASE_URL="postgresql+asyncpg://jhalmo:jhalmo@localhost:5432/jhalmo_migrationcheck" \
+    conda run --no-capture-output -n jhalmo alembic upgrade head
+DATABASE_URL="postgresql+asyncpg://jhalmo:jhalmo@localhost:5432/jhalmo_migrationcheck" \
+    conda run --no-capture-output -n jhalmo alembic check
+docker compose exec postgres psql -U jhalmo -d postgres -c "DROP DATABASE jhalmo_migrationcheck"
 ```
 
 ```bash
@@ -299,7 +314,7 @@ npx tsc --noEmit && npm run lint && npm run build
 `npm test` (Vitest) passes: **45 passed** — 11 on `useAutosave`, 4 on the API client's
 timeout and error handling, 5 on `QuoteButton`'s affordability rules, 9 on `ShotMediaCard`,
 and 16 on the Film page. `npm run build` compiles and prerenders every static route cleanly;
-`/meld/[id]` and its `script`, `cast`, `shots` and `film` pages are server-rendered on
+`/project/[id]` and its `script`, `cast`, `shots` and `film` pages are server-rendered on
 demand.
 
 The render service has no test suite of its own — its one job is to turn a scene spec into
@@ -363,7 +378,7 @@ is the two drifting into describing different films.
 §3.1). It receives one versioned JSON document containing a signed URL for every asset it
 needs and returns an MP4. That is the whole cross-language contract, and it is why the second
 runtime costs so little: `services/render/src/types.ts` is the Node half of
-`framemeld/render/spec.py`, kept in step by hand, because a contract with twelve fields does
+`jhalmo/render/spec.py`, kept in step by hand, because a contract with twelve fields does
 not need a code generator.
 
 **Signed asset URLs are twenty lines of HMAC, not S3.** The signature covers the asset id and
@@ -394,7 +409,7 @@ them for oversights:
   Gemini TTS has a free tier, so this is expected to work — but the PCM-to-WAV wrapping
   follows the documented `audio/L16` shape rather than an observed one, and that is the part
   most likely to be wrong. Run
-  `FRAMEMELD_LIVE_SPEECH=1 pytest tests/test_providers_speech_gemini.py` and correct
+  `JHALMO_LIVE_SPEECH=1 pytest tests/test_providers_speech_gemini.py` and correct
   `_extract_audio` / `_to_wav` before trusting it with a user's credits.
 
 - **`GeminiImageProvider`'s success path has never run against the live API.** The probe
@@ -402,7 +417,7 @@ them for oversights:
   that this key's project has no billing enabled — so every call 429s. The request shape,
   error mapping and key handling are tested; the response-parsing path follows the
   documented `inlineData` shape rather than an observed one. **Enable billing and run
-  `FRAMEMELD_LIVE_IMAGE=1 pytest tests/test_providers_image_gemini.py` before trusting it
+  `JHALMO_LIVE_IMAGE=1 pytest tests/test_providers_image_gemini.py` before trusting it
   with a user's credits.** Nothing in M3 reaches it — `IMAGE_PROVIDER` defaults to `stub`.
 - **No Stripe.** Credits are granted, never bought (spec §10). `grant_credits` is the only
   top-up path — and since a whole film costs ~2,900 credits against a 500-credit signup
@@ -445,17 +460,17 @@ them for oversights:
 - **`shot_images.seed` is declared and never set** — no configured provider accepts one —
   and `audio_clips`' `sfx` kind, `RenderKind.FINAL`, and `renders`' `params` and
   `credits_spent` columns are declared and never written. M5 wrote the first `music` clip
-  and the first `meld`-owned one, which M4 declared for exactly that.
+  and the first `project`-owned one, which M4 declared for exactly that.
 - **Dark mode is unstyled.** Every page uses fixed `text-neutral-*` colours with no
   dark-mode variants, so under a dark OS theme some text renders dark-on-dark. This affects
   every page equally and is a whole-app theming decision, not a bug in any one of them.
 - **Changing `LLM_MODEL` marks every script and cast stale; changing `IMAGE_MODEL` marks
   every sheet stale.** True rather than surprising — regenerating really would produce
-  something different — but it is a Meld-wide effect from an operator config change.
+  something different — but it is a Project-wide effect from an operator config change.
 - **The rate limiter fails open if Redis is unreachable** (D7), and it keys on the
   socket address, not `X-Forwarded-For`. Behind a proxy, every request shares one key
   until a proxy-headers middleware is added.
-- **`secure=False` on the session cookie** (`src/framemeld/auth/router.py`). Correct for
+- **`secure=False` on the session cookie** (`src/jhalmo/auth/router.py`). Correct for
   `http://localhost`; must become `True` behind TLS before any public deploy.
 - **No job cancellation.** A queued generation runs to completion; stopping the worker
   leaves the button on "Queued…" indefinitely — a known limitation, not a hang.

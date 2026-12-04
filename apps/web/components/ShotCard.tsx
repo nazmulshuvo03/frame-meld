@@ -7,7 +7,7 @@ import { CAMERA_ANGLES, DIALOGUE_KINDS, updateShot, type Shot } from "@/lib/api"
 import { useAutosave } from "@/lib/useAutosave";
 
 export function ShotCard({
-  meldId,
+  projectId,
   shot: initial,
   onSaved,
   onMove,
@@ -16,7 +16,7 @@ export function ShotCard({
   canMoveDown,
   number,
 }: {
-  meldId: string;
+  projectId: string;
   shot: Shot;
   onSaved: (shot: Shot) => void;
   /** Structural edits are the parent's: reordering and deleting both change
@@ -39,7 +39,7 @@ export function ShotCard({
   // a re-render with no change does not look like an edit.
   const onSave = useCallback(
     async (next: Shot) => {
-      const saved = await updateShot(meldId, next.id, {
+      const saved = await updateShot(projectId, next.id, {
         image_prompt: next.image_prompt,
         motion_prompt: next.motion_prompt,
         duration_sec: next.duration_sec,
@@ -49,7 +49,7 @@ export function ShotCard({
       });
       onSaved(saved);
     },
-    [meldId, onSaved],
+    [projectId, onSaved],
   );
 
   const { status } = useAutosave({ value: shot, onSave, delayMs: 800 });

@@ -5,13 +5,13 @@ import pytest
 from sqlalchemy import delete, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from framemeld.models.asset import Asset
-from framemeld.models.cast import Character, CharacterImage, CharacterImageKind, CharacterRole
-from framemeld.models.credits import CreditKind, CreditLedger
-from framemeld.models.job import Job, JobKind, JobState
-from framemeld.models.meld import Meld
-from framemeld.models.script import ArtifactState
-from framemeld.models.user import User
+from jhalmo.models.asset import Asset
+from jhalmo.models.cast import Character, CharacterImage, CharacterImageKind, CharacterRole
+from jhalmo.models.credits import CreditKind, CreditLedger
+from jhalmo.models.job import Job, JobKind, JobState
+from jhalmo.models.project import Project
+from jhalmo.models.script import ArtifactState
+from jhalmo.models.user import User
 
 
 async def _user(db) -> User:
@@ -21,16 +21,16 @@ async def _user(db) -> User:
     return user
 
 
-async def _meld(db, user: User) -> Meld:
-    meld = Meld(user_id=user.id, title="T")
-    db.add(meld)
+async def _project(db, user: User) -> Project:
+    project = Project(user_id=user.id, title="T")
+    db.add(project)
     await db.flush()
-    return meld
+    return project
 
 
-async def _character(db, meld: Meld, order_index: int = 0) -> Character:
+async def _character(db, project: Project, order_index: int = 0) -> Character:
     character = Character(
-        meld_id=meld.id,
+        project_id=project.id,
         order_index=order_index,
         name="Elena",
         role=CharacterRole.LEAD,
@@ -100,8 +100,8 @@ async def test_ledger_enums_store_their_values_not_their_member_names(db):
 
 async def test_a_character_and_its_image_round_trip(db):
     user = await _user(db)
-    meld = await _meld(db, user)
-    character = await _character(db, meld)
+    project = await _project(db, user)
+    character = await _character(db, project)
     asset = await _asset(db, user)
 
     db.add(
@@ -131,13 +131,13 @@ async def test_a_character_and_its_image_round_trip(db):
     assert stored.asset_id == asset_id
 
 
-async def test_deleting_a_meld_cascades_to_characters_and_their_images(db):
-    """Melds are soft-deleted in the app, so this never fires in practice --
+async def test_deleting_a_project_cascades_to_characters_and_their_images(db):
+    """Projects are soft-deleted in the app, so this never fires in practice --
     but the FKs must still be right, or a future hard delete or a data
     migration leaves orphans."""
     user = await _user(db)
-    meld = await _meld(db, user)
-    character = await _character(db, meld)
+    project = await _project(db, user)
+    character = await _character(db, project)
     asset = await _asset(db, user)
     db.add(
         CharacterImage(
@@ -151,7 +151,7 @@ async def test_deleting_a_meld_cascades_to_characters_and_their_images(db):
     )
     await db.flush()
 
-    await db.execute(delete(Meld).where(Meld.id == meld.id))
+    await db.execute(delete(Project).where(Project.id == project.id))
     await db.flush()
     db.expire_all()
 
@@ -164,9 +164,9 @@ async def test_deleting_a_meld_cascades_to_characters_and_their_images(db):
 
 async def test_two_characters_cannot_share_an_order_index(db):
     user = await _user(db)
-    meld = await _meld(db, user)
-    await _character(db, meld, order_index=0)
-    await _character(db, meld, order_index=0)
+    project = await _project(db, user)
+    await _character(db, project, order_index=0)
+    await _character(db, project, order_index=0)
     await db.flush()
     # The constraint is DEFERRABLE INITIALLY DEFERRED (so a future reorder can
     # renumber in one statement), so it is only checked at commit -- or here.
@@ -197,9 +197,9 @@ async def test_a_job_records_what_the_provider_charged(db):
     is measurable. Numeric, not float -- money never round-trips through
     binary floating point in this codebase."""
     user = await _user(db)
-    meld = await _meld(db, user)
+    project = await _project(db, user)
     job = Job(
-        meld_id=meld.id,
+        project_id=project.id,
         kind=JobKind.GENERATE_CHARACTER_IMAGE,
         target_table="character_images",
         target_id=None,

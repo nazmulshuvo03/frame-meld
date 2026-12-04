@@ -3,13 +3,13 @@ import uuid
 
 import pytest
 
-from framemeld.assets.signing import (
+from jhalmo.assets.signing import (
     SigningNotConfigured,
     sign_asset,
     signed_asset_url,
     verify_asset_signature,
 )
-from framemeld.config import settings
+from jhalmo.config import settings
 
 
 def _parts(query: str) -> tuple[str, str]:

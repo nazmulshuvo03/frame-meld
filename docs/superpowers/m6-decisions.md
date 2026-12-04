@@ -170,7 +170,7 @@ on its stub and `LLM_PROVIDER=stub`.
 | 6 clips | **9 s**, cost **480 credits** — 6 × 80, exactly the quote |
 | Final render | **36 s**, cost **60 credits** |
 | The file | **1920×1080, 21.55 s, h264 + aac**, 932,437 bytes |
-| Download | served as `attachment; filename="framemeld-<id>.mp4"` (M6-D10) |
+| Download | served as `attachment; filename="jhalmo-<id>.mp4"` (M6-D10) |
 | The Preview afterwards | **still fresh** — a Preview is made of stills and a Final of clips, so they have genuinely different parents |
 | Press Render again, unchanged | **`succeeded` immediately**, no render ran |
 | Rewrite one motion prompt and re-animate | the Final went **stale and kept its file**; the Preview **stayed fresh** |

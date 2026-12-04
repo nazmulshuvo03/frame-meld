@@ -6,9 +6,9 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from framemeld.config import settings
-from framemeld.providers.base import ProviderResponseError, ProviderTransportError
-from framemeld.providers.images.comfyui import ComfyUIImageProvider
+from jhalmo.config import settings
+from jhalmo.providers.base import ProviderResponseError, ProviderTransportError
+from jhalmo.providers.images.comfyui import ComfyUIImageProvider
 
 _PROMPT_ID = "abc-123"
 
@@ -41,7 +41,7 @@ def _history(status_str="success", images=None):
                 "9": {
                     "images": images
                     if images is not None
-                    else [{"filename": "framemeld_00001_.png", "subfolder": "", "type": "output"}]
+                    else [{"filename": "jhalmo_00001_.png", "subfolder": "", "type": "output"}]
                 }
             },
         }

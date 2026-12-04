@@ -44,7 +44,7 @@ export async function renderSpec(
     inputProps: { spec },
   });
 
-  const directory = await mkdtemp(path.join(tmpdir(), "framemeld-render-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "jhalmo-render-"));
   const outputLocation = path.join(directory, "film.mp4");
 
   await renderMedia({

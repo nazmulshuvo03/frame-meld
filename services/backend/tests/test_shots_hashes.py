@@ -11,10 +11,10 @@ from decimal import Decimal
 
 import pytest
 
-from framemeld.config import settings
-from framemeld.models.script import CameraAngle, DialogueKind, Shot
-from framemeld.models.shots import AudioKind
-from framemeld.shots.hashes import (
+from jhalmo.config import settings
+from jhalmo.models.script import CameraAngle, DialogueKind, Shot
+from jhalmo.models.shots import AudioKind
+from jhalmo.shots.hashes import (
     audio_clip_input_hash,
     cast_hash,
     content_hash_for_audio_clip,
@@ -198,11 +198,11 @@ def test_a_still_and_a_clip_from_identical_bytes_hash_differently():
 
 
 def _character(**overrides):
-    from framemeld.models.cast import Character, CharacterRole
+    from jhalmo.models.cast import Character, CharacterRole
 
     fields = {
         "id": uuid.uuid4(),
-        "meld_id": uuid.uuid4(),
+        "project_id": uuid.uuid4(),
         "order_index": 0,
         "name": "Elena",
         "role": CharacterRole.LEAD,
@@ -224,7 +224,7 @@ def test_the_speaker_is_not_in_the_casting_hash():
     succeeds, and every later press of the button charges again for an
     answer that has not changed.
     """
-    from framemeld.shots.hashes import casting_hash_for_shot
+    from jhalmo.shots.hashes import casting_hash_for_shot
 
     assert casting_hash_for_shot(_shot()) == casting_hash_for_shot(
         _shot(speaker_character_id=uuid.uuid4())
@@ -232,7 +232,7 @@ def test_the_speaker_is_not_in_the_casting_hash():
 
 
 def test_what_the_casting_prompt_sends_is_in_the_casting_hash():
-    from framemeld.shots.hashes import casting_hash_for_shot
+    from jhalmo.shots.hashes import casting_hash_for_shot
 
     base = casting_hash_for_shot(_shot())
     assert base != casting_hash_for_shot(_shot(image_prompt="Something else"))
@@ -243,7 +243,7 @@ def test_what_the_casting_prompt_sends_is_in_the_casting_hash():
 def test_an_appearance_edit_does_not_re_run_the_casting_pass():
     """The casting model decides who is in a frame, not what they look
     like, so redescribing a face must not re-charge the whole mapping."""
-    from framemeld.shots.hashes import casting_hash_for_character
+    from jhalmo.shots.hashes import casting_hash_for_character
 
     assert casting_hash_for_character(_character()) == casting_hash_for_character(
         _character(appearance="Completely different", voice_id="Puck")
@@ -252,7 +252,7 @@ def test_an_appearance_edit_does_not_re_run_the_casting_pass():
 
 def test_a_rename_does_re_run_the_casting_pass():
     """The name is what the model matches on, so it is a real dependency."""
-    from framemeld.shots.hashes import casting_hash_for_character
+    from jhalmo.shots.hashes import casting_hash_for_character
 
     assert casting_hash_for_character(_character()) != casting_hash_for_character(
         _character(name="Elodie")

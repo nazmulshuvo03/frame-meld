@@ -2,10 +2,10 @@ import uuid
 
 from sqlalchemy import select
 
-from framemeld.assets.service import store_asset
-from framemeld.assets.signing import sign_asset
-from framemeld.models.user import User
-from framemeld.providers.images.stub import solid_png
+from jhalmo.assets.service import store_asset
+from jhalmo.assets.signing import sign_asset
+from jhalmo.models.user import User
+from jhalmo.providers.images.stub import solid_png
 
 
 async def _asset_for_logged_in_user(db, data: bytes):

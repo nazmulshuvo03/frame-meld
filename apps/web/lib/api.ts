@@ -12,7 +12,7 @@ export class ApiError extends Error {
 
 export type User = { id: string; email: string };
 
-export type MeldSummary = {
+export type ProjectSummary = {
   id: string;
   title: string;
   stage: string;
@@ -24,7 +24,7 @@ export type MeldSummary = {
 
 export type Story = { text: string; content_hash: string; updated_at: string };
 
-export type MeldDetail = MeldSummary & { story: Story | null };
+export type ProjectDetail = ProjectSummary & { story: Story | null };
 
 /** No response is ever worth waiting on forever: without this a hung
  *  backend leaves the editor saying "Saving…" with the close warning armed
@@ -95,23 +95,23 @@ export const logout = () => request<void>("/auth/logout", { method: "POST" });
 
 export const me = () => request<User>("/auth/me");
 
-export const listMelds = () => request<MeldSummary[]>("/melds");
+export const listProjects = () => request<ProjectSummary[]>("/projects");
 
-export const createMeld = (title?: string) =>
-  request<MeldSummary>("/melds", {
+export const createProject = (title?: string) =>
+  request<ProjectSummary>("/projects", {
     method: "POST",
     body: JSON.stringify(title ? { title } : {}),
   });
 
-export const getMeld = (id: string) => request<MeldDetail>(`/melds/${id}`);
+export const getProject = (id: string) => request<ProjectDetail>(`/projects/${id}`);
 
-export const renameMeld = (id: string, title: string) =>
-  request<MeldSummary>(`/melds/${id}`, { method: "PATCH", body: JSON.stringify({ title }) });
+export const renameProject = (id: string, title: string) =>
+  request<ProjectSummary>(`/projects/${id}`, { method: "PATCH", body: JSON.stringify({ title }) });
 
-export const deleteMeld = (id: string) => request<void>(`/melds/${id}`, { method: "DELETE" });
+export const deleteProject = (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" });
 
 export const saveStory = (id: string, text: string, ifContentHash?: string) =>
-  request<Story>(`/melds/${id}/story`, {
+  request<Story>(`/projects/${id}/story`, {
     method: "PUT",
     // Omitted rather than sent as null on the first save after a load,
     // when there is nothing to compare against yet.
@@ -183,19 +183,19 @@ export type Job = {
   finished_at: string | null;
 };
 
-export const getScript = (meldId: string) => request<ScriptView>(`/melds/${meldId}/script`);
+export const getScript = (projectId: string) => request<ScriptView>(`/projects/${projectId}/script`);
 
-export const generateScript = (meldId: string) =>
-  request<Job>(`/melds/${meldId}/script/generate`, { method: "POST" });
+export const generateScript = (projectId: string) =>
+  request<Job>(`/projects/${projectId}/script/generate`, { method: "POST" });
 
-export const getJob = (meldId: string, jobId: string) =>
-  request<Job>(`/melds/${meldId}/jobs/${jobId}`);
+export const getJob = (projectId: string, jobId: string) =>
+  request<Job>(`/projects/${projectId}/jobs/${jobId}`);
 
 /** Stop a queued generation and get the hold back. Refused with a 409 once
  *  a worker has claimed it — by then the provider call is in flight and the
  *  money is committed. */
-export const cancelJob = (meldId: string, jobId: string) =>
-  request<Job>(`/melds/${meldId}/jobs/${jobId}/cancel`, { method: "POST" });
+export const cancelJob = (projectId: string, jobId: string) =>
+  request<Job>(`/projects/${projectId}/jobs/${jobId}/cancel`, { method: "POST" });
 
 // Narrowed to exactly what the API's ScenePatch/ShotPatch declare. A wider
 // Partial<Scene>/Partial<Shot> would let a caller pass e.g. `state` or
@@ -213,14 +213,14 @@ export type ShotPatch = Partial<
   >
 >;
 
-export const updateScene = (meldId: string, sceneId: string, patch: ScenePatch) =>
-  request<Scene>(`/melds/${meldId}/scenes/${sceneId}`, {
+export const updateScene = (projectId: string, sceneId: string, patch: ScenePatch) =>
+  request<Scene>(`/projects/${projectId}/scenes/${sceneId}`, {
     method: "PATCH",
     body: JSON.stringify(patch),
   });
 
-export const updateShot = (meldId: string, shotId: string, patch: ShotPatch) =>
-  request<Shot>(`/melds/${meldId}/shots/${shotId}`, {
+export const updateShot = (projectId: string, shotId: string, patch: ShotPatch) =>
+  request<Shot>(`/projects/${projectId}/shots/${shotId}`, {
     method: "PATCH",
     body: JSON.stringify(patch),
   });
@@ -279,13 +279,13 @@ export const assetUrl = (assetId: string) => `${BASE}/assets/${assetId}`;
 export const assetDownloadUrl = (assetId: string) =>
   `${BASE}/assets/${assetId}?download=true`;
 
-export const getCast = (meldId: string) => request<CastView>(`/melds/${meldId}/cast`);
+export const getCast = (projectId: string) => request<CastView>(`/projects/${projectId}/cast`);
 
-export const generateCast = (meldId: string) =>
-  request<Job>(`/melds/${meldId}/cast/generate`, { method: "POST" });
+export const generateCast = (projectId: string) =>
+  request<Job>(`/projects/${projectId}/cast/generate`, { method: "POST" });
 
-export const generateSheet = (meldId: string, characterId: string) =>
-  request<Job>(`/melds/${meldId}/characters/${characterId}/sheet`, { method: "POST" });
+export const generateSheet = (projectId: string, characterId: string) =>
+  request<Job>(`/projects/${projectId}/characters/${characterId}/sheet`, { method: "POST" });
 
 // Narrowed to exactly what the API's CharacterPatch declares, so passing
 // `state` or `content_hash` is a compile error rather than a 422.
@@ -293,8 +293,8 @@ export type CharacterPatch = Partial<
   Pick<Character, "name" | "role" | "description" | "appearance" | "voice_id">
 >;
 
-export const updateCharacter = (meldId: string, characterId: string, patch: CharacterPatch) =>
-  request<Character>(`/melds/${meldId}/characters/${characterId}`, {
+export const updateCharacter = (projectId: string, characterId: string, patch: CharacterPatch) =>
+  request<Character>(`/projects/${projectId}/characters/${characterId}`, {
     method: "PATCH",
     body: JSON.stringify(patch),
   });
@@ -361,21 +361,21 @@ export type ShotsView = {
   cast_into_shots: boolean;
 };
 
-export const getShots = (meldId: string) => request<ShotsView>(`/melds/${meldId}/shots`);
+export const getShots = (projectId: string) => request<ShotsView>(`/projects/${projectId}/shots`);
 
-export const castShots = (meldId: string) =>
-  request<Job>(`/melds/${meldId}/shots/cast`, { method: "POST" });
+export const castShots = (projectId: string) =>
+  request<Job>(`/projects/${projectId}/shots/cast`, { method: "POST" });
 
-export const generateStill = (meldId: string, shotId: string) =>
-  request<Job>(`/melds/${meldId}/shots/${shotId}/still`, { method: "POST" });
+export const generateStill = (projectId: string, shotId: string) =>
+  request<Job>(`/projects/${projectId}/shots/${shotId}/still`, { method: "POST" });
 
-export const generateSpeech = (meldId: string, shotId: string) =>
-  request<Job>(`/melds/${meldId}/shots/${shotId}/speech`, { method: "POST" });
+export const generateSpeech = (projectId: string, shotId: string) =>
+  request<Job>(`/projects/${projectId}/shots/${shotId}/speech`, { method: "POST" });
 
 /** Served rather than hard-coded here, so the list cannot drift from the one
  *  the speech adapter will actually accept — a voice the provider rejects is
  *  a failed job and a refunded credit, for a value this UI offered. */
-export const getVoices = (meldId: string) => request<string[]>(`/melds/${meldId}/voices`);
+export const getVoices = (projectId: string) => request<string[]>(`/projects/${projectId}/voices`);
 
 // --- Film: music and the Preview render (M5) -----------------------------
 
@@ -420,13 +420,13 @@ export type FilmView = {
   final: Render | null;
 };
 
-export const getFilm = (meldId: string) => request<FilmView>(`/melds/${meldId}/film`);
+export const getFilm = (projectId: string) => request<FilmView>(`/projects/${projectId}/film`);
 
-export const generateMusic = (meldId: string) =>
-  request<Job>(`/melds/${meldId}/film/music`, { method: "POST" });
+export const generateMusic = (projectId: string) =>
+  request<Job>(`/projects/${projectId}/film/music`, { method: "POST" });
 
-export const renderPreview = (meldId: string) =>
-  request<Job>(`/melds/${meldId}/film/preview`, {
+export const renderPreview = (projectId: string) =>
+  request<Job>(`/projects/${projectId}/film/preview`, {
     method: "POST",
     // A render takes far longer than a generation to *start*, because the
     // API assembles the whole scene spec before it answers. The default
@@ -434,11 +434,11 @@ export const renderPreview = (meldId: string) =>
     timeoutMs: 60_000,
   });
 
-export const generateClip = (meldId: string, shotId: string) =>
-  request<Job>(`/melds/${meldId}/shots/${shotId}/clip`, { method: "POST" });
+export const generateClip = (projectId: string, shotId: string) =>
+  request<Job>(`/projects/${projectId}/shots/${shotId}/clip`, { method: "POST" });
 
-export const renderFinal = (meldId: string) =>
-  request<Job>(`/melds/${meldId}/film/final`, {
+export const renderFinal = (projectId: string) =>
+  request<Job>(`/projects/${projectId}/film/final`, {
     method: "POST",
     // Same reason as renderPreview: the API assembles the whole scene spec
     // before it answers.
@@ -454,32 +454,32 @@ export const renderFinal = (meldId: string) =>
 /** One step. The API rejects anything else rather than clamping it. */
 export type MoveDelta = -1 | 1;
 
-export const addScene = (meldId: string) =>
-  request<Scene>(`/melds/${meldId}/scenes`, { method: "POST" });
+export const addScene = (projectId: string) =>
+  request<Scene>(`/projects/${projectId}/scenes`, { method: "POST" });
 
-export const deleteScene = (meldId: string, sceneId: string) =>
-  request<void>(`/melds/${meldId}/scenes/${sceneId}`, { method: "DELETE" });
+export const deleteScene = (projectId: string, sceneId: string) =>
+  request<void>(`/projects/${projectId}/scenes/${sceneId}`, { method: "DELETE" });
 
-export const moveScene = (meldId: string, sceneId: string, delta: MoveDelta) =>
-  request<void>(`/melds/${meldId}/scenes/${sceneId}/move`, {
+export const moveScene = (projectId: string, sceneId: string, delta: MoveDelta) =>
+  request<void>(`/projects/${projectId}/scenes/${sceneId}/move`, {
     method: "POST",
     body: JSON.stringify({ delta }),
   });
 
-export const addShot = (meldId: string, sceneId: string) =>
-  request<Shot>(`/melds/${meldId}/scenes/${sceneId}/shots`, { method: "POST" });
+export const addShot = (projectId: string, sceneId: string) =>
+  request<Shot>(`/projects/${projectId}/scenes/${sceneId}/shots`, { method: "POST" });
 
-export const deleteShot = (meldId: string, shotId: string) =>
-  request<void>(`/melds/${meldId}/shots/${shotId}`, { method: "DELETE" });
+export const deleteShot = (projectId: string, shotId: string) =>
+  request<void>(`/projects/${projectId}/shots/${shotId}`, { method: "DELETE" });
 
-export const moveShot = (meldId: string, shotId: string, delta: MoveDelta) =>
-  request<void>(`/melds/${meldId}/shots/${shotId}/move`, {
+export const moveShot = (projectId: string, shotId: string, delta: MoveDelta) =>
+  request<void>(`/projects/${projectId}/shots/${shotId}/move`, {
     method: "POST",
     body: JSON.stringify({ delta }),
   });
 
-export const addCharacter = (meldId: string) =>
-  request<Character>(`/melds/${meldId}/characters`, { method: "POST" });
+export const addCharacter = (projectId: string) =>
+  request<Character>(`/projects/${projectId}/characters`, { method: "POST" });
 
-export const deleteCharacter = (meldId: string, characterId: string) =>
-  request<void>(`/melds/${meldId}/characters/${characterId}`, { method: "DELETE" });
+export const deleteCharacter = (projectId: string, characterId: string) =>
+  request<void>(`/projects/${projectId}/characters/${characterId}`, { method: "DELETE" });

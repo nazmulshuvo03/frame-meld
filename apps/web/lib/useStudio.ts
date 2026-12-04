@@ -14,7 +14,7 @@ import {
   getBalance,
   getCast,
   getFilm,
-  getMeld,
+  getProject,
   getPricing,
   getScript,
   getShots,
@@ -22,7 +22,7 @@ import {
   type CastView,
   type FilmView,
   type Job,
-  type MeldDetail,
+  type ProjectDetail,
   type ScriptView,
   type ShotsView,
 } from "@/lib/api";
@@ -72,7 +72,7 @@ export function useStudio(id: string) {
   // and if the router object's identity is not stable across renders then
   // `classify` changes, so `loadAll` changes, so the load effect re-runs,
   // which sets state and renders again — a loop that refetches the whole
-  // Meld forever. Next's own router is stable, so this never fired in the
+  // Project forever. Next's own router is stable, so this never fired in the
   // browser; it fired instantly under a test that mocks `useRouter` as
   // `() => ({ replace })`. A hook should not depend on its caller
   // memoising something for it.
@@ -81,7 +81,7 @@ export function useStudio(id: string) {
     routerRef.current = router;
   }, [router]);
 
-  const [meld, setMeld] = useState<MeldDetail | null>(null);
+  const [project, setProject] = useState<ProjectDetail | null>(null);
   const [script, setScript] = useState<ScriptView | null>(null);
   const [cast, setCast] = useState<CastView | null>(null);
   const [shots, setShots] = useState<ShotsView | null>(null);
@@ -103,11 +103,11 @@ export function useStudio(id: string) {
   const pending = useRef<{ ids: string[]; run: (shotId: string) => Promise<Job> } | null>(null);
   const [remaining, setRemaining] = useState(0);
 
-  /** 401 means the session is gone; 404 means this Meld is not theirs.
+  /** 401 means the session is gone; 404 means this Project is not theirs.
    *  Anything else is a blip that must not masquerade as either. */
   const classify = useCallback((err: unknown, fallback: string) => {
     if (err instanceof ApiError && err.status === 401) routerRef.current.replace("/login");
-    else if (err instanceof ApiError && err.status === 404) routerRef.current.replace("/melds");
+    else if (err instanceof ApiError && err.status === 404) routerRef.current.replace("/projects");
     else setLoadError(fallback);
   }, []);
 
@@ -138,16 +138,16 @@ export function useStudio(id: string) {
   //: these really are responses to a request, not renders.
   const loadAll = useCallback(
     () =>
-      Promise.all([getMeld(id), getScript(id), getCast(id), getShots(id), getFilm(id)]).then(
-        ([meldResult, scriptResult, castResult, shotsResult, filmResult]) => {
-          setMeld(meldResult);
+      Promise.all([getProject(id), getScript(id), getCast(id), getShots(id), getFilm(id)]).then(
+        ([projectResult, scriptResult, castResult, shotsResult, filmResult]) => {
+          setProject(projectResult);
           setScript(scriptResult);
           setCast(castResult);
           setShots(shotsResult);
           setFilm(filmResult);
           setLoadError(null);
         },
-        (err) => classify(err, "Couldn't load this Meld. Check your connection and reload."),
+        (err) => classify(err, "Couldn't load this Project. Check your connection and reload."),
       ),
     [id, classify],
   );
@@ -210,7 +210,7 @@ export function useStudio(id: string) {
     [drainQueue, loadAll, loadBalance],
   );
 
-  const { job, cancel, cancelError } = useJobPolling({ meldId: id, jobId, onSettled });
+  const { job, cancel, cancelError } = useJobPolling({ projectId: id, jobId, onSettled });
 
   /** Start one job and watch it, or notice it was a cache hit. */
   const start = useCallback(
@@ -304,7 +304,7 @@ export function useStudio(id: string) {
 
   return {
     id,
-    meld,
+    project,
     script,
     cast,
     shots,
@@ -325,7 +325,7 @@ export function useStudio(id: string) {
     refreshStaleness,
     setScript,
     setCast,
-    setMeld,
+    setProject,
 
     // The actions, named for what the user is doing rather than for the
     // endpoint underneath.

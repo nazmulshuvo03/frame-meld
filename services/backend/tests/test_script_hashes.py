@@ -3,9 +3,9 @@ from decimal import Decimal
 
 import pytest
 
-from framemeld.config import settings
-from framemeld.models.script import CameraAngle, DialogueKind, Scene, Shot
-from framemeld.script.hashes import (
+from jhalmo.config import settings
+from jhalmo.models.script import CameraAngle, DialogueKind, Scene, Shot
+from jhalmo.script.hashes import (
     content_hash_for_scene,
     content_hash_for_shot,
     content_hash_for_story,
@@ -91,7 +91,7 @@ SCENE_CASES = {
 _NOT_EDITABLE = frozenset(
     {
         "id",
-        "meld_id",
+        "project_id",
         "scene_id",
         "content_hash",
         "input_hash",
@@ -150,7 +150,7 @@ def test_the_script_input_hash_follows_the_configured_provider(monkeypatch):
 
 
 def test_the_script_input_hash_follows_the_prompt_version(monkeypatch):
-    import framemeld.script.hashes as hashes
+    import jhalmo.script.hashes as hashes
 
     before = script_input_hash("a" * 64)
     monkeypatch.setitem(hashes.SCRIPT_PARAMS, "prompt_version", 99)

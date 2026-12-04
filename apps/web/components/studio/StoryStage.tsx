@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Notice, Stage } from "@/components/studio/Stage";
 import { timecode } from "@/components/studio/stages";
-import { ApiError, saveStory, type MeldDetail, type Story } from "@/lib/api";
+import { ApiError, saveStory, type ProjectDetail, type Story } from "@/lib/api";
 import { useAutosave, type SaveStatus } from "@/lib/useAutosave";
 
 const STATUS_TEXT: Record<SaveStatus, string> = {
@@ -15,25 +15,25 @@ const STATUS_TEXT: Record<SaveStatus, string> = {
 };
 
 export function StoryStage({
-  meldId,
-  meld,
+  projectId,
+  project,
   onSaved,
 }: {
-  meldId: string;
-  meld: MeldDetail;
-  /** Told what the server confirmed, so the caller's copy of the Meld
+  projectId: string;
+  project: ProjectDetail;
+  /** Told what the server confirmed, so the caller's copy of the Project
    *  follows the editor. */
   onSaved?: (story: Story) => void;
 }) {
-  const [text, setText] = useState(meld.story?.text ?? "");
+  const [text, setText] = useState(project.story?.text ?? "");
   const [conflict, setConflict] = useState(false);
 
   // The hash the server last confirmed. A ref, not state: changing it must
   // not re-render, and onSave must see the newest value rather than one
   // captured in a stale closure.
-  const contentHashRef = useRef<string | undefined>(meld.story?.content_hash);
+  const contentHashRef = useRef<string | undefined>(project.story?.content_hash);
 
-  // The studio refetches every stage after any generation, so `meld` can
+  // The studio refetches every stage after any generation, so `project` can
   // arrive again while the user is mid-sentence. Adopt the server's text
   // only when this editor has nothing of its own to lose — otherwise a
   // refetch triggered by an unrelated stage would overwrite live typing.
@@ -48,13 +48,13 @@ export function StoryStage({
   useEffect(() => {
     if (loadedRef.current) return;
     loadedRef.current = true;
-    contentHashRef.current = meld.story?.content_hash;
-  }, [meld]);
+    contentHashRef.current = project.story?.content_hash;
+  }, [project]);
 
   const onSave = useCallback(
     async (value: string) => {
       try {
-        const saved = await saveStory(meldId, value, contentHashRef.current);
+        const saved = await saveStory(projectId, value, contentHashRef.current);
         contentHashRef.current = saved.content_hash;
         onSavedRef.current?.(saved);
       } catch (err) {
@@ -69,7 +69,7 @@ export function StoryStage({
         throw err;
       }
     },
-    [meldId],
+    [projectId],
   );
 
   const { status } = useAutosave({ value: text, onSave, delayMs: 800, enabled: true });
@@ -111,7 +111,7 @@ export function StoryStage({
       notices={
         conflict ? (
           <Notice>
-            <strong className="font-medium">This Meld was edited somewhere else.</strong> Your
+            <strong className="font-medium">This Project was edited somewhere else.</strong> Your
             changes here have not been saved. Copy anything you want to keep, then{" "}
             <button onClick={() => window.location.reload()} className="underline">
               reload

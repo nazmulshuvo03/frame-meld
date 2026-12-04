@@ -1,16 +1,19 @@
+# Pinned so volumes are jhalmo_* whatever the checkout folder is called.
+name: jhalmo
+
 services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: framemeld
-      POSTGRES_PASSWORD: framemeld
-      POSTGRES_DB: framemeld
+      POSTGRES_USER: jhalmo
+      POSTGRES_PASSWORD: jhalmo
+      POSTGRES_DB: jhalmo
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U framemeld"]
+      test: ["CMD-SHELL", "pg_isready -U jhalmo"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -34,20 +37,20 @@ services:
     build: ./services/backend
     env_file: .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://framemeld:framemeld@postgres:5432/framemeld
+      DATABASE_URL: postgresql+asyncpg://jhalmo:jhalmo@postgres:5432/jhalmo
       REDIS_URL: redis://redis:6379/0
       RENDER_SERVICE_URL: http://render:8790
       # What the render service uses to fetch assets, so it has to resolve
       # inside the network -- not the address a browser uses.
       PUBLIC_API_URL: http://api:8000
       CORS_ORIGINS: http://localhost:3000
-      STORAGE_LOCAL_ROOT: /var/framemeld/assets
+      STORAGE_LOCAL_ROOT: /var/jhalmo/assets
       # Trust the compose network's proxy hop. In a real deployment this is
       # the ingress's address; empty would mean the login limiter keys every
       # request to the same bucket.
       FORWARDED_ALLOW_IPS: "*"
     volumes:
-      - assets:/var/framemeld/assets
+      - assets:/var/jhalmo/assets
     ports:
       - "8000:8000"
     depends_on:
@@ -59,19 +62,19 @@ services:
     build: ./services/backend
     # Same image as the api, different command -- they run the same code
     # against the same database and differ only in what they do with it.
-    command: ["arq", "framemeld.worker.WorkerSettings"]
+    command: ["arq", "jhalmo.worker.WorkerSettings"]
     env_file: .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://framemeld:framemeld@postgres:5432/framemeld
+      DATABASE_URL: postgresql+asyncpg://jhalmo:jhalmo@postgres:5432/jhalmo
       REDIS_URL: redis://redis:6379/0
       RENDER_SERVICE_URL: http://render:8790
       PUBLIC_API_URL: http://api:8000
-      STORAGE_LOCAL_ROOT: /var/framemeld/assets
+      STORAGE_LOCAL_ROOT: /var/jhalmo/assets
     volumes:
       # The same volume as the api, because storage is still local disk
       # (M5-D1). This is the line that stops being necessary the day the
       # `Storage` protocol gets its S3 implementation.
-      - assets:/var/framemeld/assets
+      - assets:/var/jhalmo/assets
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}

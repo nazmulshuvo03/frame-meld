@@ -4,14 +4,14 @@ import os
 import httpx
 import pytest
 
-from framemeld.config import settings
-from framemeld.providers.base import (
+from jhalmo.config import settings
+from jhalmo.providers.base import (
     ProviderError,
     ProviderRefusedError,
     ProviderResponseError,
     ProviderTransportError,
 )
-from framemeld.providers.openrouter import OpenRouterLLMProvider
+from jhalmo.providers.openrouter import OpenRouterLLMProvider
 
 
 def _provider(handler, monkeypatch):
@@ -161,18 +161,18 @@ async def test_no_error_path_quotes_the_api_key(name, handler, monkeypatch):
 
 
 @pytest.mark.skipif(
-    not os.getenv("FRAMEMELD_LIVE_LLM"),
-    reason="set FRAMEMELD_LIVE_LLM=1 to call the real OpenRouter API",
+    not os.getenv("JHALMO_LIVE_LLM"),
+    reason="set JHALMO_LIVE_LLM=1 to call the real OpenRouter API",
 )
 async def test_the_real_api_answers():
     """Run once by hand after adding the key:
-    FRAMEMELD_LIVE_LLM=1 pytest tests/test_providers_openrouter.py -k real -v
+    JHALMO_LIVE_LLM=1 pytest tests/test_providers_openrouter.py -k real -v
 
     Deliberately not part of the default suite: free models are capped at
     roughly 200 requests a day and the roster changes without notice, so a
     live call in CI would be a flaky test that also burns the budget.
     """
-    from framemeld.script.generation import SCRIPT_JSON_SCHEMA, build_messages
+    from jhalmo.script.generation import SCRIPT_JSON_SCHEMA, build_messages
 
     assert settings.openrouter_api_key, "OPENROUTER_API_KEY is not set"
     system, user = build_messages("Elena found a letter. She burned it.")

@@ -4,26 +4,26 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
-import framemeld.worker as worker_module
-from framemeld.jobs.service import ensure_job
-from framemeld.melds import service as melds_service
-from framemeld.models.job import Job, JobKind, JobState
-from framemeld.models.meld import Meld, MeldStage
-from framemeld.models.script import ArtifactState, Scene, Shot
-from framemeld.models.user import User
-from framemeld.providers.base import (
+import jhalmo.worker as worker_module
+from jhalmo.jobs.service import ensure_job
+from jhalmo.models.job import Job, JobKind, JobState
+from jhalmo.models.project import Project, ProjectStage
+from jhalmo.models.script import ArtifactState, Scene, Shot
+from jhalmo.models.user import User
+from jhalmo.projects import service as projects_service
+from jhalmo.providers.base import (
     ProviderRefusedError,
     ProviderResponseError,
     ProviderTransportError,
 )
-from framemeld.script.generation import MIN_SHOT_SECONDS, apply_script, parse_script
-from framemeld.script.hashes import (
+from jhalmo.script.generation import MIN_SHOT_SECONDS, apply_script, parse_script
+from jhalmo.script.hashes import (
     content_hash_for_scene,
     content_hash_for_shot,
     content_hash_for_story,
     script_input_hash,
 )
-from framemeld.worker import run_generate_script
+from jhalmo.worker import run_generate_script
 
 STORY = (
     "Elena found the letter beneath the floorboard. She read it twice. "
@@ -32,22 +32,22 @@ STORY = (
 )
 
 
-async def _meld_with_story(db, text=STORY):
+async def _project_with_story(db, text=STORY):
     user = User(email=f"{uuid.uuid4()}@example.com", password_hash="x")
     db.add(user)
     await db.flush()
-    meld = await melds_service.create_meld(db, user.id, "T")
-    await melds_service.save_story(db, user.id, meld.id, text)
-    return user, meld
+    project = await projects_service.create_project(db, user.id, "T")
+    await projects_service.save_story(db, user.id, project.id, text)
+    return user, project
 
 
-async def _queue_script_job(db, meld, story_text=STORY):
+async def _queue_script_job(db, project, story_text=STORY):
     dispatch = await ensure_job(
         db,
-        meld_id=meld.id,
+        project_id=project.id,
         kind=JobKind.GENERATE_SCRIPT,
-        target_table="melds",
-        target_id=meld.id,
+        target_table="projects",
+        target_id=project.id,
         input_hash=script_input_hash(content_hash_for_story(story_text)),
     )
     return dispatch.job
@@ -146,14 +146,14 @@ async def test_apply_script_returns_the_scene_and_shot_counts(db):
         '{"heading":"B","summary":"s","location":"l","time_of_day":"day","shots":[' + shot + "]}"
         "]}"
     )
-    _user, meld = await _meld_with_story(db)
-    result = await apply_script(db, meld, draft, input_hash="a" * 64)
+    _user, project = await _project_with_story(db)
+    result = await apply_script(db, project, draft, input_hash="a" * 64)
     assert result == (2, 3)
 
 
 async def test_a_generated_script_is_persisted_and_fresh(db):
-    _user, meld = await _meld_with_story(db)
-    job = await _queue_script_job(db, meld)
+    _user, project = await _project_with_story(db)
+    job = await _queue_script_job(db, project)
     # Captured before expire_all(): reading an expired ORM attribute outside
     # an awaited call raises MissingGreenlet under the async ORM.
     job_input_hash = job.input_hash
@@ -177,24 +177,24 @@ async def test_a_generated_script_is_persisted_and_fresh(db):
     assert all(shot.content_hash == content_hash_for_shot(shot) for shot in shots)
 
 
-async def test_generating_advances_the_meld_to_the_script_stage(db):
-    _user, meld = await _meld_with_story(db)
-    job = await _queue_script_job(db, meld)
-    meld_id = meld.id
+async def test_generating_advances_the_project_to_the_script_stage(db):
+    _user, project = await _project_with_story(db)
+    job = await _queue_script_job(db, project)
+    project_id = project.id
     await run_generate_script(db, job.id)
 
     db.expire_all()
-    reloaded = (await db.execute(select(Meld).where(Meld.id == meld_id))).scalar_one()
-    assert reloaded.stage is MeldStage.SCRIPT
+    reloaded = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one()
+    assert reloaded.stage is ProjectStage.SCRIPT
 
 
 async def test_regenerating_replaces_rather_than_appends(db):
-    user, meld = await _meld_with_story(db)
-    first = await _queue_script_job(db, meld)
+    user, project = await _project_with_story(db)
+    first = await _queue_script_job(db, project)
     await run_generate_script(db, first.id)
 
-    await melds_service.save_story(db, user.id, meld.id, "One sentence only.")
-    second = await _queue_script_job(db, meld, story_text="One sentence only.")
+    await projects_service.save_story(db, user.id, project.id, "One sentence only.")
+    second = await _queue_script_job(db, project, story_text="One sentence only.")
     await run_generate_script(db, second.id)
 
     db.expire_all()
@@ -210,9 +210,9 @@ async def test_a_story_that_changed_mid_job_leaves_the_result_stale(db):
     """The job hashes the story it was queued for. If the user edits while
     it runs, the rows it writes really are out of date the moment they
     land, and the UI must say so rather than claim fresh."""
-    user, meld = await _meld_with_story(db)
-    job = await _queue_script_job(db, meld)
-    await melds_service.save_story(db, user.id, meld.id, "Completely different now.")
+    user, project = await _project_with_story(db)
+    job = await _queue_script_job(db, project)
+    await projects_service.save_story(db, user.id, project.id, "Completely different now.")
 
     assert (await run_generate_script(db, job.id)).state is JobState.SUCCEEDED
 
@@ -224,8 +224,8 @@ async def test_a_story_that_changed_mid_job_leaves_the_result_stale(db):
 
 async def test_a_provider_refusal_fails_the_job_with_a_readable_reason(db):
     """An empty story makes the stub refuse, which is the terminal path."""
-    _user, meld = await _meld_with_story(db, text="")
-    job = await _queue_script_job(db, meld, story_text="")
+    _user, project = await _project_with_story(db, text="")
+    job = await _queue_script_job(db, project, story_text="")
     job_id = job.id
 
     assert (await run_generate_script(db, job.id)).state is JobState.FAILED
@@ -237,8 +237,8 @@ async def test_a_provider_refusal_fails_the_job_with_a_readable_reason(db):
 
 
 async def test_a_job_that_is_not_queued_is_skipped(db):
-    _user, meld = await _meld_with_story(db)
-    job = await _queue_script_job(db, meld)
+    _user, project = await _project_with_story(db)
+    job = await _queue_script_job(db, project)
     job_id = job.id
 
     first = await run_generate_script(db, job_id)
@@ -266,7 +266,7 @@ async def test_a_job_that_is_not_queued_is_skipped(db):
 class _FailingProvider:
     """A stand-in adapter whose `complete` always raises the given error.
 
-    Monkeypatched onto `framemeld.worker.get_llm_provider` rather than onto
+    Monkeypatched onto `jhalmo.worker.get_llm_provider` rather than onto
     the registry: worker.py does `from ...registry import get_llm_provider`,
     so the name is already bound in worker's own namespace by the time a
     test runs, and patching the registry module would not reach it.
@@ -283,8 +283,8 @@ async def test_a_retryable_failure_returns_the_job_to_the_queue(db, monkeypatch)
     """Spec 5.4 promises three attempts on transport errors. A job left
     `failed` is one the redelivery skips, because mark_running only claims
     from `queued`."""
-    _user, meld = await _meld_with_story(db)
-    job = await _queue_script_job(db, meld)
+    _user, project = await _project_with_story(db)
+    job = await _queue_script_job(db, project)
     job_id = job.id
 
     monkeypatch.setattr(
@@ -306,8 +306,8 @@ async def test_a_retryable_failure_returns_the_job_to_the_queue(db, monkeypatch)
 async def test_the_attempt_budget_is_eventually_spent(db, monkeypatch):
     """After MAX_ATTEMPTS the job fails terminally rather than retrying
     forever."""
-    _user, meld = await _meld_with_story(db)
-    job = await _queue_script_job(db, meld)
+    _user, project = await _project_with_story(db)
+    job = await _queue_script_job(db, project)
     job_id = job.id
 
     monkeypatch.setattr(
@@ -334,8 +334,8 @@ async def test_the_attempt_budget_is_eventually_spent(db, monkeypatch):
 
 async def test_a_terminal_failure_is_not_retried(db, monkeypatch):
     """A refusal retried is money spent to be refused again."""
-    _user, meld = await _meld_with_story(db)
-    job = await _queue_script_job(db, meld)
+    _user, project = await _project_with_story(db)
+    job = await _queue_script_job(db, project)
     job_id = job.id
 
     monkeypatch.setattr(
@@ -368,8 +368,8 @@ async def test_an_unforeseen_exception_still_leaves_the_job_actionable(db, monke
 
     monkeypatch.setattr(worker_module, "parse_script", _boom)
 
-    _user, meld = await _meld_with_story(db)
-    job = await _queue_script_job(db, meld)
+    _user, project = await _project_with_story(db)
+    job = await _queue_script_job(db, project)
     job_id = job.id
 
     outcome = await run_generate_script(db, job_id)

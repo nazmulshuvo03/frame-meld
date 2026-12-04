@@ -7,14 +7,14 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from framemeld.config import settings
-from framemeld.providers.base import (
+from jhalmo.config import settings
+from jhalmo.providers.base import (
     ProviderRefusedError,
     ProviderResponseError,
     ProviderTransportError,
 )
-from framemeld.providers.images.stub import solid_png
-from framemeld.providers.video.gemini import VeoVideoProvider, duration_tier
+from jhalmo.providers.images.stub import solid_png
+from jhalmo.providers.video.gemini import VeoVideoProvider, duration_tier
 
 _KEY = "test-video-key"
 _MODEL = "veo-3.1-lite-generate-preview"
@@ -273,7 +273,7 @@ def mp4_duration(data: bytes) -> float | None:
 
 
 @pytest.mark.skipif(
-    not os.getenv("FRAMEMELD_LIVE_VIDEO"),
+    not os.getenv("JHALMO_LIVE_VIDEO"),
     reason="opt-in: calls the real Veo endpoint (this spends real money, ~$0.20 a clip)",
 )
 async def test_live_video(monkeypatch):

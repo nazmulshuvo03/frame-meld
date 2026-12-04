@@ -1,7 +1,7 @@
 from httpx import ASGITransport, AsyncClient
 
-from framemeld.api_main import app
-from framemeld.config import settings
+from jhalmo.api_main import app
+from jhalmo.config import settings
 
 
 async def test_health_returns_ok():

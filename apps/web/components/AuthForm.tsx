@@ -8,14 +8,14 @@ import { ApiError, login, signup } from "@/lib/api";
 
 const COPY = {
   login: {
-    heading: "Log in to FrameMeld",
+    heading: "Log in to Jhalmo",
     submit: "Log in",
     altText: "Need an account?",
     altLabel: "Sign up",
     altHref: "/signup",
   },
   signup: {
-    heading: "Create your FrameMeld account",
+    heading: "Create your Jhalmo account",
     submit: "Sign up",
     altText: "Already have an account?",
     altLabel: "Log in",
@@ -41,7 +41,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         await signup(email, password);
       }
       await login(email, password);
-      router.replace("/melds");
+      router.replace("/projects");
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setError("That email is already registered. Try logging in instead.");
@@ -61,7 +61,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center p-5">
       <p className="mb-6 flex items-center gap-2.5 font-heading text-[19px] font-semibold">
         <BrandMark />
-        FrameMeld
+        Jhalmo
       </p>
 
       <form onSubmit={onSubmit} className="blueprint flex flex-col gap-4 p-6">

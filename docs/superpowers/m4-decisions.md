@@ -69,7 +69,7 @@ Same bug, same shape, one milestone apart — the argument for reading the previ
 milestone's ledger before starting the next.
 
 **Regenerating a script orphaned every audio clip.** `audio_clips.owner_id` is polymorphic
-(spec §5.3: a clip hangs from a shot, or from the Meld when M5's music arrives), so it
+(spec §5.3: a clip hangs from a shot, or from the Project when M5's music arrives), so it
 carries no foreign key and nothing cascades it. `apply_script` deletes scenes and lets
 Postgres cascade to shots, `shot_images` and `shot_characters` — but the recordings survived,
 pointing at shot ids that no longer resolved. Fixed with an explicit delete in `apply_script`,
@@ -108,7 +108,7 @@ a price for. Pinned by `test_speech_reads_the_clip_row_not_the_live_shot`.
   variable-units path finally got exercised. It is not, and that remains the better answer —
   see the plan. The path is still unexercised and belongs to M6's resumable render.
 - **`seed` on `shot_images` is declared and never set.** No configured provider accepts one.
-- **`audio_clips` `music`/`sfx` kinds and the `meld` owner type are declared and never
+- **`audio_clips` `music`/`sfx` kinds and the `project` owner type are declared and never
   produced.** M5's music is the first writer.
 
 ---
@@ -118,8 +118,8 @@ a price for. Pinned by `test_speech_reads_the_clip_row_not_the_live_shot`.
 ### Backend gates
 
 - **Suite: 516 passed, 4 skipped** (up from M3's 410/3). The four skips are opt-in live-API
-  calls: `FRAMEMELD_LIVE_LLM` for the two text adapters, `FRAMEMELD_LIVE_IMAGE` for the image
-  adapter, and the new `FRAMEMELD_LIVE_SPEECH` for the TTS adapter.
+  calls: `JHALMO_LIVE_LLM` for the two text adapters, `JHALMO_LIVE_IMAGE` for the image
+  adapter, and the new `JHALMO_LIVE_SPEECH` for the TTS adapter.
 - `ruff check src tests` and `ruff format --check src tests` clean.
 - **Migration:** `alembic upgrade head` applied `77f9548e4df1` cleanly, and `alembic check`
   reports **"No new upgrade operations detected"** — no drift between the chain and the
@@ -171,8 +171,8 @@ returns one entry per shot. That is the same class of gap M3 recorded for the im
 and it is the first thing to check when quota allows:
 
 ```bash
-# with LLM_PROVIDER=gemini in .env, on a Meld with a script and a cast
-POST /melds/{id}/shots/cast
+# with LLM_PROVIDER=gemini in .env, on a Project with a script and a cast
+POST /projects/{id}/shots/cast
 ```
 
 **`GeminiSpeechProvider` has never made a successful call either.** Unlike image generation,
@@ -182,7 +182,7 @@ The adapter follows the documented `inlineData` + `audio/L16` shape, and the PCM
 wrapping is the part most likely to be wrong. To close it:
 
 ```bash
-FRAMEMELD_LIVE_SPEECH=1 conda run --no-capture-output -n framemeld \
+JHALMO_LIVE_SPEECH=1 conda run --no-capture-output -n jhalmo \
     pytest tests/test_providers_speech_gemini.py -q
 ```
 

@@ -12,11 +12,11 @@ const INTERVAL_MS = 1500;
  *  one screen. Revisit at M6, where renders take minutes.
  */
 export function useJobPolling({
-  meldId,
+  projectId,
   jobId,
   onSettled,
 }: {
-  meldId: string;
+  projectId: string;
   jobId: string | null;
   onSettled: (job: Job) => void;
 }): { job: Job | null; cancel: () => Promise<void>; cancelError: string | null } {
@@ -43,7 +43,7 @@ export function useJobPolling({
 
     const tick = async () => {
       try {
-        const next = await getJob(meldId, jobId);
+        const next = await getJob(projectId, jobId);
         if (cancelled) return;
         setJob(next);
         if (next.state === "queued" || next.state === "running") {
@@ -66,13 +66,13 @@ export function useJobPolling({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [meldId, jobId]);
+  }, [projectId, jobId]);
 
   const cancel = useCallback(async () => {
     if (!jobId) return;
     setCancelError(null);
     try {
-      const stopped = await cancelJob(meldId, jobId);
+      const stopped = await cancelJob(projectId, jobId);
       setJob(stopped);
       // Settle it here rather than waiting for the next poll: the caller
       // clears its busy flag from onSettled, and a user who just pressed
@@ -86,7 +86,7 @@ export function useJobPolling({
         err instanceof ApiError ? err.message : "Couldn't stop that. It may already be running.",
       );
     }
-  }, [meldId, jobId]);
+  }, [projectId, jobId]);
 
   return { job, cancel, cancelError };
 }

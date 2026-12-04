@@ -1,7 +1,7 @@
 /** The Python-to-Node contract (design spec §3.2).
  *
  *  This file is the Node half of it. The Python half is
- *  `services/backend/src/framemeld/render/spec.py`, and the two are kept in
+ *  `services/backend/src/jhalmo/render/spec.py`, and the two are kept in
  *  step by hand — there is no code generation, because the contract is one
  *  document with twelve fields and a generator would be more machinery than
  *  the thing it generates.

@@ -36,7 +36,7 @@ async def test_login_sets_a_session_cookie(client):
         "/auth/login", json={"email": "l@example.com", "password": "hunter2hunter2"}
     )
     assert response.status_code == 200
-    assert "framemeld_session" in response.cookies
+    assert "jhalmo_session" in response.cookies
 
 
 async def test_login_rejects_a_wrong_password(client):
@@ -84,7 +84,7 @@ async def test_logout_with_a_forged_cookie_returns_204_not_500(client):
     A stale or forged token must be a silent no-op. Without this test, a
     refactor of revoke_session to scalar_one() would turn every stale
     cookie into a 500 and the suite would stay green."""
-    client.cookies.set("framemeld_session", "not-a-real-token")
+    client.cookies.set("jhalmo_session", "not-a-real-token")
 
     response = await client.post("/auth/logout")
     assert response.status_code == 204

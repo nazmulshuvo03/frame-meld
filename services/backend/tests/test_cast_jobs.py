@@ -3,31 +3,31 @@ from decimal import Decimal
 
 from sqlalchemy import delete, select
 
-import framemeld.worker as worker_module
-from framemeld.assets.service import png_dimensions
-from framemeld.cast.hashes import (
+import jhalmo.worker as worker_module
+from jhalmo.assets.service import png_dimensions
+from jhalmo.cast.hashes import (
     character_image_input_hash,
     characters_input_hash,
     content_hash_for_character_image,
     visual_hash_for_character,
 )
-from framemeld.credits.service import balance, grant, hold
-from framemeld.jobs.service import ensure_job
-from framemeld.melds import service as melds_service
-from framemeld.models.asset import Asset
-from framemeld.models.cast import Character, CharacterImage, CharacterImageKind
-from framemeld.models.job import Job, JobKind, JobState
-from framemeld.models.script import ArtifactState
-from framemeld.models.user import User
-from framemeld.providers.base import (
+from jhalmo.credits.service import balance, grant, hold
+from jhalmo.jobs.service import ensure_job
+from jhalmo.models.asset import Asset
+from jhalmo.models.cast import Character, CharacterImage, CharacterImageKind
+from jhalmo.models.job import Job, JobKind, JobState
+from jhalmo.models.script import ArtifactState
+from jhalmo.models.user import User
+from jhalmo.projects import service as projects_service
+from jhalmo.providers.base import (
     ProviderRefusedError,
     ProviderResult,
     ProviderTransportError,
 )
-from framemeld.providers.images.stub import StubImageProvider, solid_png
-from framemeld.script.hashes import content_hash_for_story
-from framemeld.storage.registry import get_storage
-from framemeld.worker import run_generate_character_image, run_generate_characters
+from jhalmo.providers.images.stub import StubImageProvider, solid_png
+from jhalmo.script.hashes import content_hash_for_story
+from jhalmo.storage.registry import get_storage
+from jhalmo.worker import run_generate_character_image, run_generate_characters
 
 STORY = (
     "Elena found the letter beneath the floorboard. She read it twice. "
@@ -74,21 +74,21 @@ class _FakeProvider:
 
 
 async def _arrange(db, monkeypatch, provider=None, *, credits=500, held=QUOTE):
-    """A Meld with a story, a funded user, and a queued job with a hold
+    """A Project with a story, a funded user, and a queued job with a hold
     already taken -- the state Task 12's API leaves behind."""
     user = User(email=f"{uuid.uuid4()}@example.com", password_hash="x")
     db.add(user)
     await db.flush()
-    meld = await melds_service.create_meld(db, user.id, "T")
-    await melds_service.save_story(db, user.id, meld.id, STORY)
+    project = await projects_service.create_project(db, user.id, "T")
+    await projects_service.save_story(db, user.id, project.id, STORY)
     await grant(db, user.id, credits, "welcome")
 
     dispatch = await ensure_job(
         db,
-        meld_id=meld.id,
+        project_id=project.id,
         kind=JobKind.GENERATE_CHARACTERS,
-        target_table="melds",
-        target_id=meld.id,
+        target_table="projects",
+        target_id=project.id,
         input_hash=characters_input_hash(content_hash_for_story(STORY)),
     )
     job = dispatch.job
@@ -97,7 +97,7 @@ async def _arrange(db, monkeypatch, provider=None, *, credits=500, held=QUOTE):
             db,
             user_id=user.id,
             job_id=job.id,
-            meld_id=meld.id,
+            project_id=project.id,
             credits=held,
             description="cast",
         )
@@ -106,11 +106,11 @@ async def _arrange(db, monkeypatch, provider=None, *, credits=500, held=QUOTE):
 
     provider = provider or _FakeProvider()
     monkeypatch.setattr(worker_module, "get_llm_provider", lambda: provider)
-    return user, meld, job, provider
+    return user, project, job, provider
 
 
 async def test_a_successful_run_persists_the_cast_and_records_the_cost(db, monkeypatch):
-    _user, _meld, job, _ = await _arrange(db, monkeypatch)
+    _user, _project, job, _ = await _arrange(db, monkeypatch)
 
     outcome = await run_generate_characters(db, job.id)
 
@@ -129,7 +129,7 @@ async def test_a_successful_run_persists_the_cast_and_records_the_cost(db, monke
 async def test_a_successful_run_leaves_the_balance_down_by_exactly_the_hold(db, monkeypatch):
     """No double charge and no accidental refund: both M3 actions are one
     unit of work, so settle returns nothing and the hold stands."""
-    user, _meld, job, _ = await _arrange(db, monkeypatch)
+    user, _project, job, _ = await _arrange(db, monkeypatch)
 
     await run_generate_characters(db, job.id)
 
@@ -140,7 +140,7 @@ async def test_a_refusal_refunds_every_credit(db, monkeypatch):
     """Spec 4.3: a failed generation refunds in full, and a content refusal
     is terminal rather than retried -- so this is the path a user actually
     hits when they write something the model will not touch."""
-    user, _meld, job, _ = await _arrange(
+    user, _project, job, _ = await _arrange(
         db, monkeypatch, provider=_FakeProvider(error=ProviderRefusedError("no"))
     )
 
@@ -155,7 +155,7 @@ async def test_a_retry_does_not_refund(db, monkeypatch):
     """The hold survives until the job is terminal. Refunding on every
     retry would mean re-taking it on the next attempt, which can fail
     against a balance the user has since spent somewhere else."""
-    user, _meld, job, _ = await _arrange(
+    user, _project, job, _ = await _arrange(
         db, monkeypatch, provider=_FakeProvider(error=ProviderTransportError("timeout"))
     )
 
@@ -167,7 +167,7 @@ async def test_a_retry_does_not_refund(db, monkeypatch):
 
 
 async def test_an_exhausted_retry_budget_refunds_exactly_once(db, monkeypatch):
-    user, _meld, job, _ = await _arrange(
+    user, _project, job, _ = await _arrange(
         db, monkeypatch, provider=_FakeProvider(error=ProviderTransportError("timeout"))
     )
     job.attempts = worker_module.MAX_ATTEMPTS
@@ -183,7 +183,7 @@ async def test_an_exhausted_retry_budget_refunds_exactly_once(db, monkeypatch):
 async def test_an_unforeseen_crash_still_refunds_and_leaves_the_job_actionable(db, monkeypatch):
     """An exception escaping the task would roll back mark_running and
     strand the job in `queued` with no worker behind it."""
-    user, _meld, job, _ = await _arrange(
+    user, _project, job, _ = await _arrange(
         db, monkeypatch, provider=_FakeProvider(error=RuntimeError("boom"))
     )
 
@@ -199,7 +199,7 @@ async def test_an_unforeseen_crash_still_refunds_and_leaves_the_job_actionable(d
 async def test_a_redelivered_message_neither_regenerates_nor_re_settles(db, monkeypatch):
     """arq can deliver the same message twice. The second delivery must not
     call the provider again, and must not move the balance."""
-    user, _meld, job, provider = await _arrange(db, monkeypatch)
+    user, _project, job, provider = await _arrange(db, monkeypatch)
     await run_generate_characters(db, job.id)
     balance_after_first = await balance(db, user.id)
 
@@ -213,7 +213,7 @@ async def test_a_redelivered_message_neither_regenerates_nor_re_settles(db, monk
 async def test_a_job_with_no_hold_settles_without_error(db, monkeypatch):
     """M2's jobs carry credits_held=0. _close_hold is called on every
     terminal path, so it has to be a no-op for them."""
-    user, _meld, job, _ = await _arrange(db, monkeypatch, held=0)
+    user, _project, job, _ = await _arrange(db, monkeypatch, held=0)
 
     outcome = await run_generate_characters(db, job.id)
 
@@ -224,7 +224,7 @@ async def test_a_job_with_no_hold_settles_without_error(db, monkeypatch):
 async def test_a_bad_response_shape_is_terminal_and_refunds(db, monkeypatch):
     """A model that answered with prose will answer with prose again, and
     each attempt costs."""
-    user, _meld, job, _ = await _arrange(
+    user, _project, job, _ = await _arrange(
         db, monkeypatch, provider=_FakeProvider(text="Here are your characters!")
     )
 
@@ -270,9 +270,9 @@ IMAGE_QUOTE = 12
 
 
 async def _arrange_image(db, monkeypatch, provider=None, *, held=IMAGE_QUOTE):
-    """A Meld with a cast, and one empty CharacterImage row with a hold
+    """A Project with a cast, and one empty CharacterImage row with a hold
     against it -- the state Task 12's API leaves behind."""
-    user, _meld, cast_job, _ = await _arrange(db, monkeypatch)
+    user, _project, cast_job, _ = await _arrange(db, monkeypatch)
     await run_generate_characters(db, cast_job.id)
     character = (
         (await db.execute(select(Character).order_by(Character.order_index))).scalars().first()
@@ -293,7 +293,7 @@ async def _arrange_image(db, monkeypatch, provider=None, *, held=IMAGE_QUOTE):
 
     dispatch = await ensure_job(
         db,
-        meld_id=cast_job.meld_id,
+        project_id=cast_job.project_id,
         kind=JobKind.GENERATE_CHARACTER_IMAGE,
         target_table="character_images",
         target_id=image.id,
@@ -305,7 +305,7 @@ async def _arrange_image(db, monkeypatch, provider=None, *, held=IMAGE_QUOTE):
             db,
             user_id=user.id,
             job_id=job.id,
-            meld_id=cast_job.meld_id,
+            project_id=cast_job.project_id,
             credits=held,
             description="sheet",
         )
@@ -406,7 +406,7 @@ async def test_a_transport_failure_retries_without_refunding(db, monkeypatch):
 
 
 async def test_two_characters_get_two_different_sheets(db, monkeypatch):
-    """A shared asset would mean every character in a Meld wore the same
+    """A shared asset would mean every character in a Project wore the same
     face."""
     _user, _character, _image, first_job, _ = await _arrange_image(db, monkeypatch)
     await run_generate_character_image(db, first_job.id)
@@ -429,7 +429,7 @@ async def test_two_characters_get_two_different_sheets(db, monkeypatch):
     await db.flush()
     dispatch = await ensure_job(
         db,
-        meld_id=first_job.meld_id,
+        project_id=first_job.project_id,
         kind=JobKind.GENERATE_CHARACTER_IMAGE,
         target_table="character_images",
         target_id=image.id,

@@ -48,7 +48,7 @@ export function BrandMark() {
   );
 }
 
-/** The Meld's title, edited where it is shown. Saved on Enter or on leaving
+/** The Project's title, edited where it is shown. Saved on Enter or on leaving
  *  the field; Escape puts it back. An empty title is not a title, so it
  *  reverts rather than saving. */
 function TitleField({ title, onRename }: { title: string; onRename: (title: string) => void }) {
@@ -62,7 +62,7 @@ function TitleField({ title, onRename }: { title: string; onRename: (title: stri
 
   return (
     <input
-      aria-label="Meld title"
+      aria-label="Project title"
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
@@ -111,7 +111,7 @@ export function Credits({ balance }: { balance: number | null }) {
  * The studio's header: one line, always on screen.
  *
  * Three cells on the prototype's grid: the brand over the sidebar's column,
- * this Meld's title, then the figures -- the film's length, what the studio
+ * this Project's title, then the figures -- the film's length, what the studio
  * is doing while a job runs, and the credit balance. While a render runs, a
  * thin scrub line under the bar is the one piece of motion on the page.
  */
@@ -146,18 +146,18 @@ export function StudioHeader({
     <header className="sticky top-0 z-20 border-b border-subtle bg-background">
       <div className="grid h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center lg:grid-cols-[248px_minmax(0,1fr)_auto]">
         <Link
-          href="/melds"
-          aria-label="FrameMeld — back to my Melds"
+          href="/projects"
+          aria-label="Jhalmo — back to my Projects"
           className="flex h-full items-center gap-2.5 border-r border-subtle px-5 hover:text-accent-ink"
         >
           <BrandMark />
           <span className="hidden font-heading text-[19px] font-semibold tracking-[0.01em] sm:inline">
-            FrameMeld
+            Jhalmo
           </span>
         </Link>
 
         <div className="flex min-w-0 items-baseline gap-3.5 px-6">
-          <span className="kicker hidden text-faint sm:inline">Meld</span>
+          <span className="kicker hidden text-faint sm:inline">Project</span>
           <h1 className="min-w-0 flex-1 text-xl">
             {/* Keyed by the saved title, so a rename landing from elsewhere
                 resets the draft rather than fighting it. */}

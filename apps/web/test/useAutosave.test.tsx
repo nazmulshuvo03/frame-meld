@@ -20,7 +20,7 @@ afterEach(() => vi.useRealTimers());
 
 describe("useAutosave", () => {
   it("does not save the value it was mounted with", async () => {
-    // Opening a Meld that already has text must not bump its updated_at.
+    // Opening a Project that already has text must not bump its updated_at.
     const { onSave } = controllableSave();
     renderHook(() => useAutosave({ value: "loaded text", onSave, delayMs: 800 }));
     await act(() => vi.advanceTimersByTimeAsync(2000));

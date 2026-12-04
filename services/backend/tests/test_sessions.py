@@ -3,8 +3,8 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
-from framemeld.auth.sessions import issue_session, resolve_session, revoke_session
-from framemeld.models.user import Session, User
+from jhalmo.auth.sessions import issue_session, resolve_session, revoke_session
+from jhalmo.models.user import Session, User
 
 
 async def _make_user(db, email="u@example.com") -> User:

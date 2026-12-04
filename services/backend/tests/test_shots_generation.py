@@ -3,16 +3,16 @@ from decimal import Decimal
 
 import pytest
 
-from framemeld.credits.service import grant
-from framemeld.melds import service as melds_service
-from framemeld.models.cast import Character, CharacterRole
-from framemeld.models.meld import MeldStage
-from framemeld.models.script import CameraAngle, DialogueKind, Scene, Shot
-from framemeld.models.shots import ShotCharacter
-from framemeld.models.user import User
-from framemeld.providers.base import ProviderResponseError
-from framemeld.providers.stub import StubLLMProvider
-from framemeld.shots.generation import (
+from jhalmo.credits.service import grant
+from jhalmo.models.cast import Character, CharacterRole
+from jhalmo.models.project import ProjectStage
+from jhalmo.models.script import CameraAngle, DialogueKind, Scene, Shot
+from jhalmo.models.shots import ShotCharacter
+from jhalmo.models.user import User
+from jhalmo.projects import service as projects_service
+from jhalmo.providers.base import ProviderResponseError
+from jhalmo.providers.stub import StubLLMProvider
+from jhalmo.shots.generation import (
     SHOT_CHARACTERS_JSON_SCHEMA,
     apply_shot_characters,
     build_casting_messages,
@@ -44,7 +44,7 @@ def _shot(**overrides) -> Shot:
 def _character(name: str, index: int = 0) -> Character:
     return Character(
         id=uuid.uuid4(),
-        meld_id=uuid.uuid4(),
+        project_id=uuid.uuid4(),
         order_index=index,
         name=name,
         role=CharacterRole.LEAD if index == 0 else CharacterRole.SUPPORTING,
@@ -125,14 +125,14 @@ def test_an_empty_mapping_is_not_an_error():
 # --- the applier ----------------------------------------------------------
 
 
-async def _meld_with_shots(db, shot_kwargs: list[dict] | None = None):
+async def _project_with_shots(db, shot_kwargs: list[dict] | None = None):
     user = User(email=f"{uuid.uuid4()}@example.com", password_hash="x")
     db.add(user)
     await db.flush()
-    meld = await melds_service.create_meld(db, user.id, "T")
+    project = await projects_service.create_project(db, user.id, "T")
     await grant(db, user.id, 500, "welcome")
 
-    scene = Scene(meld_id=meld.id, order_index=0, content_hash="c", input_hash="i")
+    scene = Scene(project_id=project.id, order_index=0, content_hash="c", input_hash="i")
     db.add(scene)
     await db.flush()
     shots = []
@@ -141,14 +141,14 @@ async def _meld_with_shots(db, shot_kwargs: list[dict] | None = None):
         db.add(shot)
         shots.append(shot)
     await db.flush()
-    return meld, shots
+    return project, shots
 
 
 async def test_applying_writes_the_join_rows_and_the_speaker(db):
-    meld, shots = await _meld_with_shots(db)
+    project, shots = await _project_with_shots(db)
     elena, marcus = _character("Elena"), _character("Marcus", 1)
     for character in (elena, marcus):
-        character.meld_id = meld.id
+        character.project_id = project.id
         db.add(character)
     await db.flush()
 
@@ -158,27 +158,27 @@ async def test_applying_writes_the_join_rows_and_the_speaker(db):
         '{"shot":2,"characters":[],"speaker":""}'
         "]}"
     )
-    written = await apply_shot_characters(db, meld, [elena, marcus], shots, draft)
+    written = await apply_shot_characters(db, project, [elena, marcus], shots, draft)
 
     assert written == 2
     assert shots[0].speaker_character_id == elena.id
     assert shots[1].speaker_character_id is None
-    assert meld.stage is MeldStage.SHOTS
+    assert project.stage is ProjectStage.SHOTS
 
 
 async def test_the_speaker_moves_the_shots_content_hash(db):
     """speaker_character_id is inside content_hash_for_shot, and this pass
     is the only writer of it that is not the user."""
-    meld, shots = await _meld_with_shots(db)
+    project, shots = await _project_with_shots(db)
     elena = _character("Elena")
-    elena.meld_id = meld.id
+    elena.project_id = project.id
     db.add(elena)
     await db.flush()
 
     before = shots[0].content_hash
     await apply_shot_characters(
         db,
-        meld,
+        project,
         [elena],
         shots,
         parse_shot_characters('{"shots":[{"shot":1,"characters":[],"speaker":"Elena"}]}'),
@@ -187,15 +187,15 @@ async def test_the_speaker_moves_the_shots_content_hash(db):
 
 
 async def test_an_invented_name_is_dropped_rather_than_failing_the_job(db):
-    meld, shots = await _meld_with_shots(db)
+    project, shots = await _project_with_shots(db)
     elena = _character("Elena")
-    elena.meld_id = meld.id
+    elena.project_id = project.id
     db.add(elena)
     await db.flush()
 
     written = await apply_shot_characters(
         db,
-        meld,
+        project,
         [elena],
         shots,
         parse_shot_characters(
@@ -206,15 +206,15 @@ async def test_an_invented_name_is_dropped_rather_than_failing_the_job(db):
 
 
 async def test_a_name_is_matched_case_insensitively(db):
-    meld, shots = await _meld_with_shots(db)
+    project, shots = await _project_with_shots(db)
     elena = _character("Elena")
-    elena.meld_id = meld.id
+    elena.project_id = project.id
     db.add(elena)
     await db.flush()
 
     written = await apply_shot_characters(
         db,
-        meld,
+        project,
         [elena],
         shots,
         parse_shot_characters('{"shots":[{"shot":1,"characters":["  elena "],"speaker":""}]}'),
@@ -223,15 +223,15 @@ async def test_a_name_is_matched_case_insensitively(db):
 
 
 async def test_a_repeated_name_does_not_violate_the_primary_key(db):
-    meld, shots = await _meld_with_shots(db)
+    project, shots = await _project_with_shots(db)
     elena = _character("Elena")
-    elena.meld_id = meld.id
+    elena.project_id = project.id
     db.add(elena)
     await db.flush()
 
     written = await apply_shot_characters(
         db,
-        meld,
+        project,
         [elena],
         shots,
         parse_shot_characters('{"shots":[{"shot":1,"characters":["Elena","Elena"],"speaker":""}]}'),
@@ -241,23 +241,23 @@ async def test_a_repeated_name_does_not_violate_the_primary_key(db):
 
 
 async def test_applying_replaces_rather_than_merges(db):
-    meld, shots = await _meld_with_shots(db)
+    project, shots = await _project_with_shots(db)
     elena, marcus = _character("Elena"), _character("Marcus", 1)
     for character in (elena, marcus):
-        character.meld_id = meld.id
+        character.project_id = project.id
         db.add(character)
     await db.flush()
 
     await apply_shot_characters(
         db,
-        meld,
+        project,
         [elena, marcus],
         shots,
         parse_shot_characters('{"shots":[{"shot":1,"characters":["Elena"],"speaker":""}]}'),
     )
     await apply_shot_characters(
         db,
-        meld,
+        project,
         [elena, marcus],
         shots,
         parse_shot_characters('{"shots":[{"shot":1,"characters":["Marcus"],"speaker":""}]}'),
@@ -274,11 +274,13 @@ async def test_shots_come_back_in_film_order_not_shot_order(db):
     user = User(email=f"{uuid.uuid4()}@example.com", password_hash="x")
     db.add(user)
     await db.flush()
-    meld = await melds_service.create_meld(db, user.id, "T")
+    project = await projects_service.create_project(db, user.id, "T")
 
     expected = []
     for scene_index in range(2):
-        scene = Scene(meld_id=meld.id, order_index=scene_index, content_hash="c", input_hash="i")
+        scene = Scene(
+            project_id=project.id, order_index=scene_index, content_hash="c", input_hash="i"
+        )
         db.add(scene)
         await db.flush()
         for shot_index in range(2):
@@ -291,7 +293,7 @@ async def test_shots_come_back_in_film_order_not_shot_order(db):
             expected.append(shot.image_prompt)
     await db.flush()
 
-    ordered = await shots_in_film_order(db, meld.id)
+    ordered = await shots_in_film_order(db, project.id)
     assert [shot.image_prompt for shot in ordered] == expected
 
 

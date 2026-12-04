@@ -6,13 +6,13 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from framemeld.config import settings
-from framemeld.providers.base import (
+from jhalmo.config import settings
+from jhalmo.providers.base import (
     ProviderRefusedError,
     ProviderResponseError,
     ProviderTransportError,
 )
-from framemeld.providers.speech.kokoro import KokoroSpeechProvider
+from jhalmo.providers.speech.kokoro import KokoroSpeechProvider
 
 #: A tenth of a second at 24 kHz, as Kokoro answers `response_format=pcm`:
 #: headerless little-endian 16-bit samples.

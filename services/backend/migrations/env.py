@@ -11,9 +11,9 @@ from alembic import context
 # access to the values within the .ini file in use.
 config = context.config
 
-from framemeld.config import settings
-from framemeld.db import Base
-import framemeld.models  # noqa: F401  - populates Base.metadata
+from jhalmo.config import settings
+from jhalmo.db import Base
+import jhalmo.models  # noqa: F401  - populates Base.metadata
 
 config.set_main_option("sqlalchemy.url", settings.database_url)
 target_metadata = Base.metadata

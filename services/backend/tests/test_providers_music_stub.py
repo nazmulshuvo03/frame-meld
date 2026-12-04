@@ -1,9 +1,9 @@
 import pytest
 
-from framemeld.assets.service import wav_duration
-from framemeld.providers.base import ProviderRefusedError
-from framemeld.providers.music.registry import get_music_provider
-from framemeld.providers.music.stub import StubMusicProvider
+from jhalmo.assets.service import wav_duration
+from jhalmo.providers.base import ProviderRefusedError
+from jhalmo.providers.music.registry import get_music_provider
+from jhalmo.providers.music.stub import StubMusicProvider
 
 
 async def test_the_stub_returns_a_real_wav():
@@ -24,7 +24,7 @@ async def test_the_track_is_as_long_as_it_was_asked_to_be():
 
 
 async def test_two_prompts_do_not_produce_identical_audio():
-    """Otherwise a broken per-Meld path would look like a working one."""
+    """Otherwise a broken per-Project path would look like a working one."""
     first = await StubMusicProvider().compose(prompt="a storm", duration_sec=2, params={})
     second = await StubMusicProvider().compose(prompt="a wedding", duration_sec=2, params={})
     assert first.bytes_ != second.bytes_
@@ -53,7 +53,7 @@ def test_an_unknown_provider_name_raises_rather_than_falling_back(monkeypatch):
     fallback*, not about any particular name, so it needs a name that is
     genuinely unimplemented to keep asserting anything.
     """
-    from framemeld.config import settings
+    from jhalmo.config import settings
 
     monkeypatch.setattr(settings, "music_provider", "ace-step")
     with pytest.raises(ValueError, match="Unknown MUSIC_PROVIDER"):
@@ -64,8 +64,8 @@ def test_the_lyria_name_resolves_to_the_lyria_adapter(monkeypatch):
     """The other half of the registry's contract, and the half that would
     otherwise only be exercised by a live call: a configured name has to
     reach its implementation, not just fail to raise."""
-    from framemeld.config import settings
-    from framemeld.providers.music.gemini import LyriaMusicProvider
+    from jhalmo.config import settings
+    from jhalmo.providers.music.gemini import LyriaMusicProvider
 
     monkeypatch.setattr(settings, "music_provider", "lyria")
     monkeypatch.setattr(settings, "gemini_api_key", "test-key")

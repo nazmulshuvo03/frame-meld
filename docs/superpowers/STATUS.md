@@ -1,4 +1,4 @@
-# Where FrameMeld is, and what is left
+# Where Jhalmo is, and what is left
 
 **Written:** 2026-09-19
 **Last commit:** `69f61f8`
@@ -52,7 +52,7 @@ deliberate edit.
 
 | | Commit | What |
 |---|---|---|
-| **M1** Foundation | — | Signup, Melds, prose editor with debounced autosave, soft delete |
+| **M1** Foundation | — | Signup, Projects, prose editor with debounced autosave, soft delete |
 | **M2** Script | — | Story → scenes → shots; the staleness engine |
 | **M3** Cast | — | Character extraction and sheets; credits end to end; storage; moderation |
 | **M4** Shots | `8354756` | Stills conditioned on sheets, speech per shot, the first multi-parent hash |
@@ -93,11 +93,11 @@ env var to turn a real model on.
 The five opt-in live tests are the cheapest way to confirm a key works:
 
 ```bash
-FRAMEMELD_LIVE_LLM=1    pytest tests/test_providers_gemini.py -k real
-FRAMEMELD_LIVE_SPEECH=1 pytest tests/test_providers_speech_gemini.py -k live
-FRAMEMELD_LIVE_IMAGE=1  pytest tests/test_providers_image_gemini.py -k real    # ~$0.04
-FRAMEMELD_LIVE_MUSIC=1  pytest tests/test_providers_music_lyria.py -k live     # ~$0.08
-FRAMEMELD_LIVE_VIDEO=1  pytest tests/test_providers_video_veo.py -k live       # ~$0.20
+JHALMO_LIVE_LLM=1    pytest tests/test_providers_gemini.py -k real
+JHALMO_LIVE_SPEECH=1 pytest tests/test_providers_speech_gemini.py -k live
+JHALMO_LIVE_IMAGE=1  pytest tests/test_providers_image_gemini.py -k real    # ~$0.04
+JHALMO_LIVE_MUSIC=1  pytest tests/test_providers_music_lyria.py -k live     # ~$0.08
+JHALMO_LIVE_VIDEO=1  pytest tests/test_providers_video_veo.py -k live       # ~$0.20
 ```
 
 **Two provider facts that constrain the product**, both found by probing and
@@ -137,7 +137,7 @@ dominates:
 
 **Steps 1–3 have now been done for free**, on 2026-09-20, against the local
 providers in [`local-dev-providers.md`](local-dev-providers.md) rather than
-against Gemini. A 5-shot Meld ran script → stills → speech → Preview through
+against Gemini. A 5-shot Project ran script → stills → speech → Preview through
 Qwen3, SDXL-Turbo and Kokoro, every job `succeeded` with `cost_usd` 0:
 
 - **Script**: 72.1 s against the stub's 0.1 s, and the shots come back as
@@ -205,14 +205,14 @@ verification and password reset.
 
 ```bash
 docker compose up -d --wait                     # Postgres + Redis
-cd services/backend && conda run -n framemeld uvicorn framemeld.api_main:app --port 8000
-cd services/backend && conda run -n framemeld arq framemeld.worker.WorkerSettings
+cd services/backend && conda run -n jhalmo uvicorn jhalmo.api_main:app --port 8000
+cd services/backend && conda run -n jhalmo arq jhalmo.worker.WorkerSettings
 cd services/render  && npm start                # :8790, downloads Chrome on first run
 cd apps/web         && npm run dev              # :3000
 ```
 
 `ASSET_SIGNING_SECRET` must be set in `.env` or every render fails. Top up
-with `python -m framemeld.scripts.grant_credits you@example.com 5000` —
+with `python -m jhalmo.scripts.grant_credits you@example.com 5000` —
 signup grants 500 and a film costs ~2,900.
 
 **Two traps that have each cost an hour.** `config.py` caches settings with

@@ -1,4 +1,4 @@
-from framemeld.auth.passwords import hash_password, verify_password
+from jhalmo.auth.passwords import hash_password, verify_password
 
 
 def test_hash_is_not_the_plaintext():

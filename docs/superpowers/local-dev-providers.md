@@ -220,7 +220,7 @@ The free watchable path already exists and does not need a video provider at all
 **Preview** render reads `still_url` with `clip_url: null` and animates the stills through
 `motion` (spec §4.2). Once the stills are real — which is what the ComfyUI adapter
 delivers — the Preview *is* the development artifact. Real motion is a question to answer
-by running one 3-shot Meld against Veo for roughly $0.60, a handful of times, not on every loop.
+by running one 3-shot Project against Veo for roughly $0.60, a handful of times, not on every loop.
 
 Music stays stub for a duller reason: Lyria bills a flat $0.08 per track regardless of
 length, and an adapter to avoid eight cents is not worth its own maintenance.
@@ -253,7 +253,7 @@ docker model pull ai/qwen3
 docker run -d --name kokoro --gpus all -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-gpu:latest
 docker run -d --name comfyui --gpus all -p 8188:8188 \
   -v F:/ai-models/comfyui:/app/models \
-  -v F:/FrameMeld/checkpoints:/app/models/checkpoints \
+  -v F:/Jhalmo/checkpoints:/app/models/checkpoints \
   ghcr.io/jemeyer/comfyui:latest
 ```
 

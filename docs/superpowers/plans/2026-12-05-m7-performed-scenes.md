@@ -8,7 +8,7 @@
 
 **Tech Stack:** FastAPI, SQLAlchemy 2, Alembic, arq, httpx, pytest (backend) · Next.js 16 / React 19, vitest (web) · Remotion (render) · ComfyUI + ComfyUI-WanVideoWrapper, Kokoro, Docker Model Runner (local models).
 
-**Spec:** `docs/superpowers/specs/2026-09-09-framemeld-design.md`, **section 14**, which overrides sections 1, 4.2, 8, 10 and 11 wherever they disagree. Read section 14 before starting any task.
+**Spec:** `docs/superpowers/specs/2026-09-09-jhalmo-design.md`, **section 14**, which overrides sections 1, 4.2, 8, 10 and 11 wherever they disagree. Read section 14 before starting any task.
 
 ## Global Constraints
 
@@ -21,7 +21,7 @@
 - Audio modes are exactly `"driven" | "native" | "none"` (spec 14.3).
 - A shot with an on-screen line refuses to animate until the line is recorded. A shot with an in-shot character who has no sheet refuses too, with the same 409 message shape as `MissingSheets`.
 - Moderation runs on any user-derived text a model reads before the hold, exactly as `request_clip` does today for script-only clips.
-- Live API tests are opt-in behind `FRAMEMELD_LIVE_*` env vars, and are skipped by default.
+- Live API tests are opt-in behind `JHALMO_LIVE_*` env vars, and are skipped by default.
 - Commit messages are conventional (`feat:`, `fix:`, `docs:`).
 
 ## Review Focus
@@ -38,8 +38,8 @@
 
 **Files:**
 - Create: `services/backend/migrations/versions/<rev>_shot_cap_8s.py`
-- Modify: `services/backend/src/framemeld/models/script.py` (`MAX_SHOT_SECONDS`)
-- Modify: `services/backend/src/framemeld/script/generation.py` (the `_SYSTEM` line "at most 5 seconds")
+- Modify: `services/backend/src/jhalmo/models/script.py` (`MAX_SHOT_SECONDS`)
+- Modify: `services/backend/src/jhalmo/script/generation.py` (the `_SYSTEM` line "at most 5 seconds")
 - Modify: `apps/web` duration inputs that hard-code `5` (grep `max={5}` / `5.0`)
 - Test: `services/backend/tests/test_models_script.py`, `tests/test_script_generation.py`
 
@@ -55,8 +55,8 @@
 ### Task 2: A script that is performed, not narrated
 
 **Files:**
-- Modify: `services/backend/src/framemeld/script/generation.py` (`_SYSTEM`)
-- Modify: `services/backend/src/framemeld/script/hashes.py` (`PROMPT_VERSION = 3`)
+- Modify: `services/backend/src/jhalmo/script/generation.py` (`_SYSTEM`)
+- Modify: `services/backend/src/jhalmo/script/hashes.py` (`PROMPT_VERSION = 3`)
 - Test: `services/backend/tests/test_script_generation.py`
 
 **Interfaces:**
@@ -82,14 +82,14 @@
 
 **Files:**
 - Create: `services/backend/migrations/versions/<rev>_story_premise_expand_job.py`
-- Create: `services/backend/src/framemeld/melds/expansion.py` (prompt, `build_expand_messages`, `EXPAND_PROMPT_VERSION = 1`)
-- Modify: `models/meld.py` (`Story.premise: Mapped[str]`, `Text`, default `""`), `models/job.py` (`JobKind.EXPAND_STORY = "expand_story"`), `credits/pricing.py` (`JobKind.EXPAND_STORY: 5`), `melds/service.py`, `melds/router.py`, `worker.py` (`run_expand_story` / `expand_story`, registered in `WorkerSettings.functions`)
+- Create: `services/backend/src/jhalmo/projects/expansion.py` (prompt, `build_expand_messages`, `EXPAND_PROMPT_VERSION = 1`)
+- Modify: `models/project.py` (`Story.premise: Mapped[str]`, `Text`, default `""`), `models/job.py` (`JobKind.EXPAND_STORY = "expand_story"`), `credits/pricing.py` (`JobKind.EXPAND_STORY: 5`), `projects/service.py`, `projects/router.py`, `worker.py` (`run_expand_story` / `expand_story`, registered in `WorkerSettings.functions`)
 - Modify: `apps/web/components/studio/StoryStage.tsx`, `apps/web/lib/api.ts`
 - Test: `services/backend/tests/test_story_expand.py`, `apps/web/test/storyStage.test.tsx`
 
 **Interfaces:**
-- Produces: `POST /melds/{meld_id}/story/expand` with body `{"premise": str, "replace": bool}`. Returns `202 {"job_id": ...}`. Returns `409` when the story already has text and `replace` is false.
-- Produces: `async def request_story_expansion(db, user_id, meld_id, premise: str, replace: bool) -> JobDispatch | None` in `melds/service.py`.
+- Produces: `POST /projects/{project_id}/story/expand` with body `{"premise": str, "replace": bool}`. Returns `202 {"job_id": ...}`. Returns `409` when the story already has text and `replace` is false.
+- Produces: `async def request_story_expansion(db, user_id, project_id, premise: str, replace: bool) -> JobDispatch | None` in `projects/service.py`.
 - Consumes: `ensure_job`, `hold`, `check_and_record`, `get_llm_provider` (existing).
 
 - [ ] **Step 1: Write failing tests** in `test_story_expand.py`:
@@ -112,7 +112,7 @@
 ### Task 4: `VideoProvider` takes references and a voice line
 
 **Files:**
-- Modify: `services/backend/src/framemeld/providers/video/base.py`, `stub.py`, `gemini.py` (signature only in this task)
+- Modify: `services/backend/src/jhalmo/providers/video/base.py`, `stub.py`, `gemini.py` (signature only in this task)
 - Test: `services/backend/tests/test_providers_video_stub.py`, `tests/test_providers_video_veo.py`
 
 **Interfaces:**
@@ -155,11 +155,11 @@ class VideoProvider(Protocol):
 ### Task 5: Animate a shot from its cast and its line
 
 **Files:**
-- Modify: `services/backend/src/framemeld/shots/hashes.py`, `shots/service.py` (`request_clip`), `worker.py` (`run_generate_shot_clip`), `shots/generation.py` (`clip_prompt`)
+- Modify: `services/backend/src/jhalmo/shots/hashes.py`, `shots/service.py` (`request_clip`), `worker.py` (`run_generate_shot_clip`), `shots/generation.py` (`clip_prompt`)
 - Test: `services/backend/tests/test_shots_jobs.py`, `tests/test_shots_hashes.py`, `tests/test_film_final.py`
 
 **Interfaces:**
-- Consumes: `_canonical_sheets(db, meld_id)` and the M4 sheet ordering (`shots/service.py`). Consumes the shot's `AudioClip` (owner = shot, kind = dialogue) and `get_video_provider().audio_mode` / `.max_refs` from Task 4.
+- Consumes: `_canonical_sheets(db, project_id)` and the M4 sheet ordering (`shots/service.py`). Consumes the shot's `AudioClip` (owner = shot, kind = dialogue) and `get_video_provider().audio_mode` / `.max_refs` from Task 4.
 - Produces:
   - `CLIP_PROMPT_VERSION = 2`.
   - `def clip_prompt(shot: Shot, speaker_name: str | None) -> str`. It joins `clip_scene_prompt(shot)` and `shot.motion_prompt`, and for on-screen dialogue adds `f'{speaker_name} says: "{shot.speech_text}"'`.
@@ -193,7 +193,7 @@ class VideoProvider(Protocol):
 ### Task 6: Price a clip by the second
 
 **Files:**
-- Modify: `services/backend/src/framemeld/credits/pricing.py`, `shots/service.py` (call site), `shots/router.py` / schemas (quote shown before generation)
+- Modify: `services/backend/src/jhalmo/credits/pricing.py`, `shots/service.py` (call site), `shots/router.py` / schemas (quote shown before generation)
 - Modify: `apps/web/components/ShotMediaCard.tsx` (the price label)
 - Test: `services/backend/tests/test_credits.py`, `tests/test_shots_api.py`
 
@@ -213,7 +213,7 @@ class VideoProvider(Protocol):
 ### Task 7: The Final plays the cast's own voices
 
 **Files:**
-- Modify: `services/backend/src/framemeld/render/spec.py` (`SpecShot.clip_has_speech: bool = False`, `to_request`, `to_hash_payload`), `render/service.py` (`build_scene_spec`)
+- Modify: `services/backend/src/jhalmo/render/spec.py` (`SpecShot.clip_has_speech: bool = False`, `to_request`, `to_hash_payload`), `render/service.py` (`build_scene_spec`)
 - Modify: `services/render/src/types.ts`, `services/render/src/remotion/Film.tsx`
 - Test: `services/backend/tests/test_render_spec.py`, `tests/test_film_final.py`, render service `tsc`
 
@@ -235,8 +235,8 @@ class VideoProvider(Protocol):
 ### Task 8: Local performed clips — HuMo and Phantom through ComfyUI
 
 **Files:**
-- Create: `services/backend/src/framemeld/providers/video/comfyui.py` (`ComfyUIVideoProvider`)
-- Create: `services/backend/src/framemeld/providers/video/workflows/humo_1_7b.json`, `phantom_wan_1_3b.json` (ComfyUI API-format exports)
+- Create: `services/backend/src/jhalmo/providers/video/comfyui.py` (`ComfyUIVideoProvider`)
+- Create: `services/backend/src/jhalmo/providers/video/workflows/humo_1_7b.json`, `phantom_wan_1_3b.json` (ComfyUI API-format exports)
 - Modify: `providers/video/registry.py` (`"comfyui"` branch), `config.py` (`comfyui_humo_model`, `comfyui_phantom_model`, `comfyui_video_timeout_seconds: int = 1800`), `.env.example`, `dev.sh`, `docs/superpowers/local-dev-providers.md`
 - Test: `services/backend/tests/test_providers_video_comfyui.py`
 
@@ -258,16 +258,16 @@ class VideoProvider(Protocol):
   - `test_no_audio_selects_phantom_and_uploads_each_ref`.
   - `test_frames_capped_per_model`.
   - `test_comfy_error_is_provider_response_error`.
-  - `test_live_humo` (skip unless `FRAMEMELD_LIVE_VIDEO_LOCAL=1`).
+  - `test_live_humo` (skip unless `JHALMO_LIVE_VIDEO_LOCAL=1`).
 - [ ] **Step 3: Implement.** Load the workflow JSON and set the node inputs by node title, not by numeric id: the titles are `PROMPT`, `REF_1`…`REF_4`, `AUDIO`, `FRAMES`, `SEED`. Then upload the inputs, queue the prompt, poll it, and fetch the MP4.
-- [ ] **Step 4: Run** `pytest tests/test_providers_video_comfyui.py`, then `FRAMEMELD_LIVE_VIDEO_LOCAL=1 pytest ... -k live`. Expected: PASS. The live test writes an MP4 with an audio stream.
+- [ ] **Step 4: Run** `pytest tests/test_providers_video_comfyui.py`, then `JHALMO_LIVE_VIDEO_LOCAL=1 pytest ... -k live`. Expected: PASS. The live test writes an MP4 with an audio stream.
 - [ ] **Step 5: Wire up `dev.sh`.** `dev.sh up` starts ComfyUI with the video nodes when `VIDEO_PROVIDER=comfyui`.
 - [ ] **Step 6: Commit** `feat: perform shots locally with HuMo and Phantom`.
 
 ### Task 9: Production performed clips — Seedance 2.0 through a gateway, and Veo references
 
 **Files:**
-- Create: `services/backend/src/framemeld/providers/video/gateway.py` (`GatewayVideoProvider`)
+- Create: `services/backend/src/jhalmo/providers/video/gateway.py` (`GatewayVideoProvider`)
 - Modify: `providers/video/gemini.py` (`referenceImages`), `providers/video/registry.py` (`"gateway"` branch), `providers/rates.py` (per-second USD by model), `config.py` (`video_gateway_base_url`, `video_gateway_api_key`), `.env.example`, `docs/superpowers/providers-decisions.md`
 - Test: `services/backend/tests/test_providers_video_gateway.py`, `tests/test_providers_video_veo.py`
 
@@ -297,7 +297,7 @@ GATEWAY_MODELS: dict[str, tuple[AudioMode, int, tuple[int, ...] | None]] = {
   - `test_gateway_reports_cost_from_rates`.
   - `test_unknown_gateway_model_raises`.
   - `test_veo_sends_reference_images`.
-  - The live tests `-k live` run behind `FRAMEMELD_LIVE_VIDEO=1`.
+  - The live tests `-k live` run behind `JHALMO_LIVE_VIDEO=1`.
 - [ ] **Step 3: Implement** both adapters. Follow the submit / poll / download / error mapping of the existing Veo adapter.
 - [ ] **Step 4: Run** the mocked tests, then each live test once. Expected: PASS.
 - [ ] **Step 5: Commit** `feat: perform shots in production with Seedance 2.0, Kling and Veo references`.
@@ -306,7 +306,7 @@ GATEWAY_MODELS: dict[str, tuple[AudioMode, int, tuple[int, ...] | None]] = {
 
 **Files:**
 - Modify: `apps/web/components/ShotMediaCard.tsx`, `apps/web/components/studio/ShotsStage.tsx`, `apps/web/components/studio/FilmStage.tsx`, `apps/web/lib/api.ts`
-- Modify: `services/backend/src/framemeld/shots/schemas.py` (clip view: `ref_character_ids`, `has_speech`, `audio_mode`)
+- Modify: `services/backend/src/jhalmo/shots/schemas.py` (clip view: `ref_character_ids`, `has_speech`, `audio_mode`)
 - Test: `apps/web/test/shotMediaCard.test.tsx`
 
 **Interfaces:**
@@ -333,7 +333,7 @@ GATEWAY_MODELS: dict[str, tuple[AudioMode, int, tuple[int, ...] | None]] = {
   - Script, cast and sheets, then record the lines.
   - Animate 6 clips with `VIDEO_PROVIDER=comfyui`, then render the Final.
   - Record: are both characters recognisable in every shot? Is every on-screen line spoken by the right character, in the right voice, with moving lips? Record the timings too.
-- [ ] **Step 2: Do the production proof run.** The same Meld with `VIDEO_PROVIDER=gateway` and `VIDEO_MODEL=bytedance/seedance-2.0`. Budget about $5.
+- [ ] **Step 2: Do the production proof run.** The same Project with `VIDEO_PROVIDER=gateway` and `VIDEO_MODEL=bytedance/seedance-2.0`. Budget about $5.
 - [ ] **Step 3: Write `m7-decisions.md`.** Cover what was probed, what it cost, and every place where reality disagreed with spec section 14. Correct section 14 in place with `> **Correction (M7, implemented).**` notes.
 - [ ] **Step 4: Run all gates:** `pytest`, `ruff check src tests`, `ruff format --check src tests`, `alembic check`, web `vitest` + `tsc` + `eslint`, render `tsc`.
 - [ ] **Step 5: Commit** `docs: close out M7`.

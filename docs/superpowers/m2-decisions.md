@@ -15,7 +15,7 @@ front"). Summary:
 - **D1** — `stories.input_hash` renamed to `content_hash`; it was always a content hash.
 - **D2** — `script_input_hash` reads the *current* provider configuration, so staleness
   and job idempotency are the same function.
-- **D3** — one `input_hash` per Meld's whole script in M2, since one LLM call produces
+- **D3** — one `input_hash` per Project's whole script in M2, since one LLM call produces
   every scene and shot together.
 - **D4** — a user edit changes `content_hash`, never `state`.
 - **D5** — `recompute_staleness` only moves rows between `fresh` and `stale`.
@@ -95,7 +95,7 @@ suppressions:
   setState with no downstream reader, not a real requirement. Simpler code, not just a
   quieter linter.
 - `ScriptPage`'s `load()` is a `.then()/.catch()` chain instead of `async`/`await`,
-  matching the story editor's own established pattern (`meld/[id]/page.tsx`), so its
+  matching the story editor's own established pattern (`project/[id]/page.tsx`), so its
   setState calls sit inside a nested callback rather than appearing to the linter's
   static analysis as directly inside the effect body.
 

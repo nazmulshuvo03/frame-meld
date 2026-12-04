@@ -6,13 +6,13 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from framemeld.config import settings
-from framemeld.providers.base import (
+from jhalmo.config import settings
+from jhalmo.providers.base import (
     ProviderRefusedError,
     ProviderResponseError,
     ProviderTransportError,
 )
-from framemeld.providers.music.gemini import MUSIC_MIME, LyriaMusicProvider
+from jhalmo.providers.music.gemini import MUSIC_MIME, LyriaMusicProvider
 
 _KEY = "test-music-key"
 
@@ -161,7 +161,7 @@ async def test_a_missing_key_refuses_to_construct(monkeypatch):
 
 
 @pytest.mark.skipif(
-    not os.getenv("FRAMEMELD_LIVE_MUSIC"),
+    not os.getenv("JHALMO_LIVE_MUSIC"),
     reason="opt-in: calls the real Lyria endpoint (this spends money)",
 )
 async def test_live_music(monkeypatch):

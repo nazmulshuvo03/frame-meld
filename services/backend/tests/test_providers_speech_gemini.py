@@ -9,14 +9,14 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from framemeld.config import settings
-from framemeld.providers.base import (
+from jhalmo.config import settings
+from jhalmo.providers.base import (
     ProviderRefusedError,
     ProviderResponseError,
     ProviderTransportError,
 )
-from framemeld.providers.speech.gemini import GeminiSpeechProvider
-from framemeld.providers.speech.wav import wrap_pcm16
+from jhalmo.providers.speech.gemini import GeminiSpeechProvider
+from jhalmo.providers.speech.wav import wrap_pcm16
 
 _KEY = "test-speech-key"
 
@@ -192,7 +192,7 @@ async def test_a_missing_key_refuses_to_construct(monkeypatch):
 
 
 @pytest.mark.skipif(
-    not os.getenv("FRAMEMELD_LIVE_SPEECH"),
+    not os.getenv("JHALMO_LIVE_SPEECH"),
     reason="opt-in: calls the real Gemini TTS endpoint",
 )
 async def test_live_speech(monkeypatch):

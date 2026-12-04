@@ -14,7 +14,7 @@ import {
 import { useAutosave } from "@/lib/useAutosave";
 
 export function CharacterCard({
-  meldId,
+  projectId,
   character: initial,
   sheetCredits,
   balance,
@@ -25,7 +25,7 @@ export function CharacterCard({
   onDelete,
   shotCount = null,
 }: {
-  meldId: string;
+  projectId: string;
   character: Character;
   sheetCredits: number;
   balance: number | null;
@@ -53,7 +53,7 @@ export function CharacterCard({
   // identity, so this only fires when `edit` below produces a new object.
   const onSave = useCallback(
     async (next: Character) => {
-      const saved = await updateCharacter(meldId, next.id, {
+      const saved = await updateCharacter(projectId, next.id, {
         name: next.name,
         role: next.role,
         description: next.description,
@@ -62,7 +62,7 @@ export function CharacterCard({
       });
       onSaved(saved);
     },
-    [meldId, onSaved],
+    [projectId, onSaved],
   );
 
   const { status } = useAutosave({ value: character, onSave, delayMs: 800 });

@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from framemeld.providers.rates import (
+from jhalmo.providers.rates import (
     usd_for_image,
     usd_for_music,
     usd_for_speech,

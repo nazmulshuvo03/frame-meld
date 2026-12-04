@@ -1,5 +1,5 @@
-from framemeld.credits.pricing import PRICING_VERSION
-from framemeld.models.job import JobKind
+from jhalmo.credits.pricing import PRICING_VERSION
+from jhalmo.models.job import JobKind
 
 
 async def test_a_new_account_starts_with_the_signup_grant(logged_in):

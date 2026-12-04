@@ -3,7 +3,7 @@
 **As of:** 2026-09-13
 **Branch:** `m2-script` at `8656d7c` · merge-base with `main`: `9ba8ffa`
 **Plan:** [`plans/2026-09-10-m2-script.md`](plans/2026-09-10-m2-script.md)
-**Spec:** [`specs/2026-09-09-framemeld-design.md`](specs/2026-09-09-framemeld-design.md)
+**Spec:** [`specs/2026-09-09-jhalmo-design.md`](specs/2026-09-09-jhalmo-design.md)
 
 Work was stopped partway through. This file records where it stopped so it can be picked
 up without re-deriving anything.
@@ -65,7 +65,7 @@ M1 left open; the other three are closed.
 live test skips. Every error path in the adapter is covered offline through
 `httpx.MockTransport`, but one thing cannot be settled without a key:
 
-`SCRIPT_JSON_SCHEMA` (in `services/backend/src/framemeld/script/generation.py`) pairs
+`SCRIPT_JSON_SCHEMA` (in `services/backend/src/jhalmo/script/generation.py`) pairs
 `strict: true` with `minItems` / `maxItems` / `minimum` / `maximum`. Those keywords sit on
 OpenAI's historically-unsupported list for strict structured output, and models proxied
 through OpenRouter vary further — Gemini rejects `additionalProperties` outright. If the
@@ -76,12 +76,12 @@ To settle it: put a key in `.env` (free tier, no card, from openrouter.ai) and r
 
 ```bash
 cd services/backend
-FRAMEMELD_LIVE_LLM=1 conda run --no-capture-output -n framemeld \
+JHALMO_LIVE_LLM=1 conda run --no-capture-output -n jhalmo \
   pytest tests/test_providers_openrouter.py -k real -v
 ```
 
 **Settled for Gemini (2026-09-13), during M2's browser verification pass.** A real key
-was added and a real Meld was generated end to end in a running instance. It 400'd on
+was added and a real Project was generated end to end in a running instance. It 400'd on
 the first attempt: `generateContent`'s `responseSchema` is the older, narrower Gemini
 Schema proto, not the OpenAPI-3.0 draft the OpenAI-style wrapper assumes, and rejected
 `additionalProperties` outright — then kept 400ing generically until `minimum`,
@@ -89,7 +89,7 @@ Schema proto, not the OpenAPI-3.0 draft the OpenAI-style wrapper assumes, and re
 sanitised copy of the schema (`_for_gemini` in `providers/gemini.py`); nothing is lost by
 dropping these keywords, since `script/generation.py`'s Pydantic validators already
 clamp duration and shot count rather than trust the model. Reproduced with
-`FRAMEMELD_LIVE_LLM=1 conda run --no-capture-output -n framemeld pytest tests/test_providers_gemini.py -k real -v`,
+`JHALMO_LIVE_LLM=1 conda run --no-capture-output -n jhalmo pytest tests/test_providers_gemini.py -k real -v`,
 which now passes against the real API. The OpenRouter question above is unaffected —
 still genuinely unsettled, since OpenRouter's proxy layer may reshape the schema
 differently before it reaches whichever model is configured.
@@ -130,9 +130,9 @@ Full reasoning for all of these, with what each costs if wrong, is in the execut
   section 6.3. The OpenRouter adapter is untouched and still reachable via
   `LLM_PROVIDER=openrouter`; nothing about the swap required touching the registry's
   contract, which is the point of the adapter boundary. Added `GeminiLLMProvider`
-  (`framemeld/providers/gemini.py`) mirroring `OpenRouterLLMProvider`'s error-mapping
+  (`jhalmo/providers/gemini.py`) mirroring `OpenRouterLLMProvider`'s error-mapping
   conventions, plus `tests/test_providers_gemini.py` (25 tests, offline via
-  `httpx.MockTransport`, same live-API opt-in pattern gated on `FRAMEMELD_LIVE_LLM`).
+  `httpx.MockTransport`, same live-API opt-in pattern gated on `JHALMO_LIVE_LLM`).
   **New fixture needed:** the test suite reads `LLM_PROVIDER` from the same `.env` file a
   developer's own dev server uses, so switching that file's default off `stub` would have
   silently broken every test touching the registry — fixed with an autouse
@@ -147,7 +147,7 @@ Full reasoning for all of these, with what each costs if wrong, is in the execut
   **Still unverified:** whether Gemini actually accepts `SCRIPT_JSON_SCHEMA`'s exact shape
   (see spec 6.3) — nobody has made a real call yet. `GEMINI_API_KEY` is present but empty
   in `.env`; add the real key, then run
-  `FRAMEMELD_LIVE_LLM=1 conda run --no-capture-output -n framemeld pytest tests/test_providers_gemini.py -k real -v`.
+  `JHALMO_LIVE_LLM=1 conda run --no-capture-output -n jhalmo pytest tests/test_providers_gemini.py -k real -v`.
 
 ## Where the detail lives
 

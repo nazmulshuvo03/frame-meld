@@ -2,35 +2,35 @@ import uuid
 
 from sqlalchemy import func, select
 
-from framemeld.jobs import service
-from framemeld.jobs.queue import RecordingQueue
-from framemeld.jobs.service import ensure_job, mark_failed, mark_running, mark_succeeded
-from framemeld.melds import service as melds_service
-from framemeld.models.job import Job, JobKind, JobState
-from framemeld.models.user import User
+from jhalmo.jobs import service
+from jhalmo.jobs.queue import RecordingQueue
+from jhalmo.jobs.service import ensure_job, mark_failed, mark_running, mark_succeeded
+from jhalmo.models.job import Job, JobKind, JobState
+from jhalmo.models.user import User
+from jhalmo.projects import service as projects_service
 
 
-async def _meld(db):
+async def _project(db):
     user = User(email=f"{uuid.uuid4()}@example.com", password_hash="x")
     db.add(user)
     await db.flush()
-    return await melds_service.create_meld(db, user.id, "T")
+    return await projects_service.create_project(db, user.id, "T")
 
 
-async def _dispatch(db, meld, input_hash="a" * 64):
+async def _dispatch(db, project, input_hash="a" * 64):
     return await ensure_job(
         db,
-        meld_id=meld.id,
+        project_id=project.id,
         kind=JobKind.GENERATE_SCRIPT,
-        target_table="melds",
-        target_id=meld.id,
+        target_table="projects",
+        target_id=project.id,
         input_hash=input_hash,
     )
 
 
 async def test_a_first_request_creates_and_enqueues(db):
-    meld = await _meld(db)
-    dispatch = await _dispatch(db, meld)
+    project = await _project(db)
+    dispatch = await _dispatch(db, project)
     assert dispatch.enqueued is True
     assert dispatch.job.state is JobState.QUEUED
 
@@ -38,9 +38,9 @@ async def test_a_first_request_creates_and_enqueues(db):
 async def test_a_second_request_with_the_same_inputs_is_a_cache_hit(db):
     """Spec section 5.4: double-clicking Generate must be free, not
     expensive."""
-    meld = await _meld(db)
-    first = await _dispatch(db, meld)
-    second = await _dispatch(db, meld)
+    project = await _project(db)
+    first = await _dispatch(db, project)
+    second = await _dispatch(db, project)
 
     assert second.enqueued is False
     assert second.job.id == first.job.id
@@ -48,19 +48,19 @@ async def test_a_second_request_with_the_same_inputs_is_a_cache_hit(db):
 
 
 async def test_different_inputs_create_different_jobs(db):
-    meld = await _meld(db)
-    first = await _dispatch(db, meld, input_hash="a" * 64)
-    second = await _dispatch(db, meld, input_hash="b" * 64)
+    project = await _project(db)
+    first = await _dispatch(db, project, input_hash="a" * 64)
+    second = await _dispatch(db, project, input_hash="b" * 64)
     assert first.job.id != second.job.id
 
 
 async def test_a_succeeded_job_is_not_run_again(db):
-    meld = await _meld(db)
-    first = await _dispatch(db, meld)
+    project = await _project(db)
+    first = await _dispatch(db, project)
     await mark_running(db, first.job.id)
     await mark_succeeded(db, first.job)
 
-    again = await _dispatch(db, meld)
+    again = await _dispatch(db, project)
     assert again.enqueued is False
     assert again.job.state is JobState.SUCCEEDED
 
@@ -68,12 +68,12 @@ async def test_a_succeeded_job_is_not_run_again(db):
 async def test_a_failed_job_can_be_retried_in_place(db):
     """The unique key would otherwise block every retry forever, so a
     failed job is reset rather than duplicated."""
-    meld = await _meld(db)
-    first = await _dispatch(db, meld)
+    project = await _project(db)
+    first = await _dispatch(db, project)
     await mark_running(db, first.job.id)
     await mark_failed(db, first.job, "provider exploded")
 
-    retry = await _dispatch(db, meld)
+    retry = await _dispatch(db, project)
     assert retry.enqueued is True
     assert retry.job.id == first.job.id
     assert retry.job.state is JobState.QUEUED
@@ -90,11 +90,11 @@ async def test_a_running_job_is_not_re_enqueued(db):
     passes, so this is the only thing standing between that tuple and a
     double spend.
     """
-    meld = await _meld(db)
-    first = await _dispatch(db, meld)
+    project = await _project(db)
+    first = await _dispatch(db, project)
     assert await mark_running(db, first.job.id) is not None
 
-    again = await _dispatch(db, meld)
+    again = await _dispatch(db, project)
 
     assert again.enqueued is False
     assert again.job.id == first.job.id
@@ -113,8 +113,8 @@ async def test_the_loser_of_an_insert_race_reads_the_winners_row(db, monkeypatch
     Driving two real sessions is not possible here: the test fixture binds
     one connection so the whole test can roll back.
     """
-    meld = await _meld(db)
-    winner = await _dispatch(db, meld)
+    project = await _project(db)
+    winner = await _dispatch(db, project)
 
     real_by_key = service._by_key
     lookups = 0
@@ -127,7 +127,7 @@ async def test_the_loser_of_an_insert_race_reads_the_winners_row(db, monkeypatch
 
     monkeypatch.setattr(service, "_by_key", racing_by_key)
 
-    loser = await _dispatch(db, meld)
+    loser = await _dispatch(db, project)
 
     assert loser.enqueued is False
     assert loser.job.id == winner.job.id
@@ -139,16 +139,16 @@ async def test_the_loser_of_an_insert_race_reads_the_winners_row(db, monkeypatch
 async def test_mark_running_refuses_a_job_that_is_not_queued(db):
     """Two workers can be handed the same message. The second must find
     nothing to do rather than generate the script twice."""
-    meld = await _meld(db)
-    dispatch = await _dispatch(db, meld)
+    project = await _project(db)
+    dispatch = await _dispatch(db, project)
 
     assert await mark_running(db, dispatch.job.id) is not None
     assert await mark_running(db, dispatch.job.id) is None
 
 
 async def test_mark_running_counts_the_attempt_and_stamps_the_start(db):
-    meld = await _meld(db)
-    dispatch = await _dispatch(db, meld)
+    project = await _project(db)
+    dispatch = await _dispatch(db, project)
     job = await mark_running(db, dispatch.job.id)
     assert job.attempts == 1
     assert job.started_at is not None
@@ -177,11 +177,11 @@ async def test_mark_running_commits_so_other_connections_can_see_it(db, monkeypa
     Asserted by watching for the commit rather than by reading the row from
     a second connection, because this suite's `db` fixture holds everything
     inside one outer transaction it always rolls back -- a genuinely
-    separate connection cannot see the Meld either, so such a test would
+    separate connection cannot see the Project either, so such a test would
     fail whether or not the bug was present.
     """
-    meld = await _meld(db)
-    dispatch = await _dispatch(db, meld)
+    project = await _project(db)
+    dispatch = await _dispatch(db, project)
 
     commits = 0
     real_commit = db.commit

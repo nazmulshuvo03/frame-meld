@@ -79,7 +79,7 @@ export function CastStage({ studio, cast }: { studio: Studio; cast: CastView }) 
             {cast.characters.map((character: Character) => (
               <CharacterCard
                 key={character.id}
-                meldId={id}
+                projectId={id}
                 character={character}
                 sheetCredits={sheetCredits}
                 balance={balance}

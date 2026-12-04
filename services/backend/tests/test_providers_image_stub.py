@@ -1,9 +1,9 @@
 import pytest
 
-from framemeld.assets.service import png_dimensions
-from framemeld.providers.base import ProviderRefusedError
-from framemeld.providers.images.registry import get_image_provider
-from framemeld.providers.images.stub import STUB_SIZE, StubImageProvider
+from jhalmo.assets.service import png_dimensions
+from jhalmo.providers.base import ProviderRefusedError
+from jhalmo.providers.images.registry import get_image_provider
+from jhalmo.providers.images.stub import STUB_SIZE, StubImageProvider
 
 
 async def test_the_registry_returns_the_stub_by_default():
@@ -11,7 +11,7 @@ async def test_the_registry_returns_the_stub_by_default():
 
 
 async def test_an_unknown_provider_raises(monkeypatch):
-    from framemeld.config import settings
+    from jhalmo.config import settings
 
     monkeypatch.setattr(settings, "image_provider", "midjourney-by-fax")
     with pytest.raises(ValueError):

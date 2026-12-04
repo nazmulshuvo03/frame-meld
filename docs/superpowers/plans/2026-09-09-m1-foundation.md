@@ -1,43 +1,43 @@
-# FrameMeld M1 (Foundation) Implementation Plan
+# Jhalmo M1 (Foundation) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A user can sign up, log in, create a named Meld, write a story into it, close the tab, and find the text intact on return.
+**Goal:** A user can sign up, log in, create a named Project, write a story into it, close the tab, and find the text intact on return.
 
 **Architecture:** A monorepo with two deployables in M1 — a Python/FastAPI backend (`services/backend`) and a Next.js frontend (`apps/web`). Postgres is the source of truth, reached through async SQLAlchemy 2.0 with Alembic migrations. Auth is an opaque session token in an HttpOnly cookie, stored hashed in Postgres — no third-party auth vendor. The `render` service and the arq worker are deliberately absent; they arrive in M5 and M2 respectively.
 
 **Tech Stack:** Python 3.12 · FastAPI · SQLAlchemy 2.0 (async, asyncpg) · Alembic · pydantic-settings · argon2-cffi · pytest + pytest-asyncio + httpx · Postgres 16 · Next.js 15 (App Router) · TypeScript · Tailwind CSS 4 · Docker Compose · conda (interpreter only; pip installs the deps)
 
-**Spec:** [docs/superpowers/specs/2026-09-09-framemeld-design.md](../specs/2026-09-09-framemeld-design.md)
+**Spec:** [docs/superpowers/specs/2026-09-09-jhalmo-design.md](../specs/2026-09-09-jhalmo-design.md)
 
 ## Global Constraints
 
 Every task's requirements implicitly include these. Values are copied verbatim from the spec.
 
-- **The container noun is "Meld".** Table `melds`, route `/meld/{id}`, UI copy "My Melds" / "New Meld". Never "project", never "storyboard".
+- **The container noun is "Project".** Table `projects`, route `/project/{id}`, UI copy "My Projects" / "New Project". Never "project", never "storyboard".
 - **The api service must never call an AI provider and must never run long work in-request.** (Spec §3.) M1 has no AI calls at all.
 - **Autosave fires on a ~800 ms debounce after typing stops.** (Spec §4.4.)
 - **Nothing is destroyed by an edit.** Deletes are soft (`deleted_at`), never `DELETE FROM`. (Spec §4.4.)
 - **Every generated row carries `input_hash`, `state`, `provider`, `model`, `params`, `credits_spent`, `asset_id`.** (Spec §4.1.) M1 creates no generated rows, but `stories.input_hash` exists from the start and uses the same canonical hashing function.
 - **`input_hash` is the SHA-256 of the canonical JSON of everything that produced the artifact.** (Spec §4.1.) One shared implementation, never re-derived per call site.
-- **Enum columns are VARCHAR plus a named CHECK constraint, never a Postgres native enum.** Native enums need `ALTER TYPE` migrations, and `melds.stage` gains values in every later milestone. **Four arguments are required together** — `native_enum=False` alone is not enough:
+- **Enum columns are VARCHAR plus a named CHECK constraint, never a Postgres native enum.** Native enums need `ALTER TYPE` migrations, and `projects.stage` gains values in every later milestone. **Four arguments are required together** — `native_enum=False` alone is not enough:
 
   ```python
   Enum(
-      MeldStage,
+      ProjectStage,
       native_enum=False,          # VARCHAR, not a native enum type
       length=20,
       create_constraint=True,     # REQUIRED: SQLAlchemy 2.0 defaults this False,
                                   # so native_enum=False alone gives a bare,
                                   # completely unconstrained VARCHAR
-      name="meld_stage",          # names the CHECK so a migration can alter it
+      name="project_stage",          # names the CHECK so a migration can alter it
       values_callable=lambda e: [m.value for m in e],
                                   # store 'story', not the member name 'STORY'
   )
   ```
 
   Omitting `create_constraint=True` yields a column with no validation whatsoever. Omitting `values_callable` stores the uppercase member name, so the database disagrees with both the API and the values the spec lists. Verified against the installed SQLAlchemy 2.0.52.
-- **All Meld data is user-scoped.** Every query filters on `user_id`. A request for another user's Meld returns 404, never 403 — do not leak existence.
+- **All Project data is user-scoped.** Every query filters on `user_id`. A request for another user's Project returns 404, never 403 — do not leak existence.
 - **Money is not in M1.** No credit ledger, no pricing table. Those arrive in M3.
 
 ---
@@ -45,7 +45,7 @@ Every task's requirements implicitly include these. Values are copied verbatim f
 ## File Structure
 
 ```
-framemeld/
+jhalmo/
 ├─ docker-compose.yml            # postgres:16 only in M1
 ├─ environment.yml               # conda env: the Python interpreter only
 ├─ .env.example
@@ -58,7 +58,7 @@ framemeld/
 │     ├─ migrations/
 │     │  ├─ env.py
 │     │  └─ versions/
-│     ├─ src/framemeld/
+│     ├─ src/jhalmo/
 │     │  ├─ __init__.py
 │     │  ├─ config.py            # pydantic-settings; all env vars
 │     │  ├─ db.py                # engine, Base, get_session dependency
@@ -67,16 +67,16 @@ framemeld/
 │     │  ├─ models/
 │     │  │  ├─ __init__.py
 │     │  │  ├─ user.py           # User, Session
-│     │  │  └─ meld.py           # Meld, Story, MeldStage, MeldStatus
+│     │  │  └─ project.py           # Project, Story, ProjectStage, ProjectStatus
 │     │  ├─ auth/
 │     │  │  ├─ passwords.py      # hash_password, verify_password
 │     │  │  ├─ sessions.py       # issue_session, resolve_session, revoke_session
 │     │  │  ├─ deps.py           # current_user dependency
 │     │  │  └─ router.py         # /auth/signup, /auth/login, /auth/logout, /auth/me
-│     │  └─ melds/
+│     │  └─ projects/
 │     │     ├─ schemas.py        # pydantic request/response models
 │     │     ├─ service.py        # all DB logic, no HTTP concerns
-│     │     └─ router.py         # /melds endpoints
+│     │     └─ router.py         # /projects endpoints
 │     └─ tests/
 │        ├─ conftest.py          # db fixture, client fixture, auth helpers
 │        ├─ test_health.py
@@ -84,7 +84,7 @@ framemeld/
 │        ├─ test_passwords.py
 │        ├─ test_sessions.py
 │        ├─ test_auth_api.py
-│        └─ test_melds_api.py
+│        └─ test_projects_api.py
 └─ apps/
    └─ web/
       ├─ package.json
@@ -93,11 +93,11 @@ framemeld/
       ├─ app/
       │  ├─ layout.tsx
       │  ├─ globals.css
-      │  ├─ page.tsx             # redirects to /melds or /login
+      │  ├─ page.tsx             # redirects to /projects or /login
       │  ├─ login/page.tsx
       │  ├─ signup/page.tsx
-      │  ├─ melds/page.tsx       # the dashboard
-      │  └─ meld/[id]/page.tsx   # the story editor
+      │  ├─ projects/page.tsx       # the dashboard
+      │  └─ project/[id]/page.tsx   # the story editor
       └─ lib/
          ├─ api.ts               # typed fetch wrapper
          └─ useAutosave.ts       # the 800 ms debounce hook
@@ -105,7 +105,7 @@ framemeld/
 
 **Why `services/backend` is one package with several entrypoints:** the api and the worker (M2) share every SQLAlchemy model, the hashing function, and the config. Splitting them into separate packages would mean duplicating models or publishing an internal library. One package, two `__main__`s.
 
-**Why `melds/service.py` is separate from `melds/router.py`:** the worker will need the same Meld queries in M2 without going through HTTP. Business logic must not live in route handlers.
+**Why `projects/service.py` is separate from `projects/router.py`:** the worker will need the same Project queries in M2 without going through HTTP. Business logic must not live in route handlers.
 
 ---
 
@@ -114,19 +114,19 @@ framemeld/
 **Files:**
 - Create: `.gitignore`, `.env.example`, `docker-compose.yml`, `environment.yml`
 - Create: `services/backend/pyproject.toml`
-- Create: `services/backend/src/framemeld/__init__.py`
-- Create: `services/backend/src/framemeld/config.py`
-- Create: `services/backend/src/framemeld/api_main.py`
+- Create: `services/backend/src/jhalmo/__init__.py`
+- Create: `services/backend/src/jhalmo/config.py`
+- Create: `services/backend/src/jhalmo/api_main.py`
 - Test: `services/backend/tests/test_health.py`
 
 **Interfaces:**
 - Consumes: nothing (first task)
-- Produces: `Settings` class with fields `database_url: str`, `test_database_url: str`, `session_cookie_name: str`, `session_ttl_days: int`, `cors_origins: list[str]`; a module-level `settings` instance; `get_settings()` returning it. FastAPI app object at `framemeld.api_main:app`.
+- Produces: `Settings` class with fields `database_url: str`, `test_database_url: str`, `session_cookie_name: str`, `session_ttl_days: int`, `cors_origins: list[str]`; a module-level `settings` instance; `get_settings()` returning it. FastAPI app object at `jhalmo.api_main:app`.
 
 - [ ] **Step 1: Initialise git and write the ignore file**
 
 ```bash
-cd /f/FrameMeld
+cd /f/Jhalmo
 git init
 ```
 
@@ -164,15 +164,15 @@ services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: framemeld
-      POSTGRES_PASSWORD: framemeld
-      POSTGRES_DB: framemeld
+      POSTGRES_USER: jhalmo
+      POSTGRES_PASSWORD: jhalmo
+      POSTGRES_DB: jhalmo
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U framemeld"]
+      test: ["CMD-SHELL", "pg_isready -U jhalmo"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -184,9 +184,9 @@ volumes:
 - [ ] **Step 3: Write .env.example**
 
 ```dotenv
-DATABASE_URL=postgresql+asyncpg://framemeld:framemeld@localhost:5432/framemeld
-TEST_DATABASE_URL=postgresql+asyncpg://framemeld:framemeld@localhost:5432/framemeld_test
-SESSION_COOKIE_NAME=framemeld_session
+DATABASE_URL=postgresql+asyncpg://jhalmo:jhalmo@localhost:5432/jhalmo
+TEST_DATABASE_URL=postgresql+asyncpg://jhalmo:jhalmo@localhost:5432/jhalmo_test
+SESSION_COOKIE_NAME=jhalmo_session
 SESSION_TTL_DAYS=30
 CORS_ORIGINS=http://localhost:3000
 ```
@@ -197,7 +197,7 @@ Then `cp .env.example .env`.
 
 ```toml
 [project]
-name = "framemeld"
+name = "jhalmo"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
@@ -224,7 +224,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/framemeld"]
+packages = ["src/jhalmo"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -246,7 +246,7 @@ this file deliberately lists no project packages.
 Create `environment.yml` at the repo root:
 
 ```yaml
-name: framemeld
+name: jhalmo
 channels:
   - defaults
 dependencies:
@@ -256,18 +256,18 @@ dependencies:
 
 - [ ] **Step 5: Install dependencies**
 
-The `framemeld` conda env already exists (Python 3.12.14). If it did not,
+The `jhalmo` conda env already exists (Python 3.12.14). If it did not,
 `conda env create -f environment.yml` would create it.
 
 ```bash
-cd /f/FrameMeld/services/backend
-conda run --no-capture-output -n framemeld pip install -e ".[dev]"
+cd /f/Jhalmo/services/backend
+conda run --no-capture-output -n jhalmo pip install -e ".[dev]"
 ```
 
 Verify the install landed in the right interpreter:
 
 ```bash
-conda run --no-capture-output -n framemeld python -c "import fastapi, sqlalchemy, pydantic; print('deps ok')"
+conda run --no-capture-output -n jhalmo python -c "import fastapi, sqlalchemy, pydantic; print('deps ok')"
 ```
 
 - [ ] **Step 6: Write config.py**
@@ -287,7 +287,7 @@ class Settings(BaseSettings):
 
     database_url: str
     test_database_url: str
-    session_cookie_name: str = "framemeld_session"
+    session_cookie_name: str = "jhalmo_session"
     session_ttl_days: int = 30
 
     # NoDecode switches off pydantic-settings' default JSON parsing for
@@ -315,7 +315,7 @@ settings = get_settings()
 ```
 
 `CORS_ORIGINS` therefore stays human-readable in `.env` — `http://localhost:3000`,
-or `http://localhost:3000,https://app.framemeld.com` for several origins.
+or `http://localhost:3000,https://app.jhalmo.com` for several origins.
 
 - [ ] **Step 7: Write the failing test**
 
@@ -324,7 +324,7 @@ Create `services/backend/tests/test_health.py`:
 ```python
 from httpx import ASGITransport, AsyncClient
 
-from framemeld.api_main import app
+from jhalmo.api_main import app
 
 
 async def test_health_returns_ok():
@@ -337,20 +337,20 @@ async def test_health_returns_ok():
 
 - [ ] **Step 8: Run the test to verify it fails**
 
-Run: `cd /f/FrameMeld/services/backend && conda run --no-capture-output -n framemeld pytest tests/test_health.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'framemeld.api_main'`
+Run: `cd /f/Jhalmo/services/backend && conda run --no-capture-output -n jhalmo pytest tests/test_health.py -v`
+Expected: FAIL with `ModuleNotFoundError: No module named 'jhalmo.api_main'`
 
 - [ ] **Step 9: Write the minimal app**
 
-Create `services/backend/src/framemeld/__init__.py` (empty file), then `services/backend/src/framemeld/api_main.py`:
+Create `services/backend/src/jhalmo/__init__.py` (empty file), then `services/backend/src/jhalmo/api_main.py`:
 
 ```python
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from framemeld.config import settings
+from jhalmo.config import settings
 
-app = FastAPI(title="FrameMeld API")
+app = FastAPI(title="Jhalmo API")
 
 app.add_middleware(
     CORSMiddleware,
@@ -370,13 +370,13 @@ async def health() -> dict[str, str]:
 
 - [ ] **Step 10: Run the test to verify it passes**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_health.py -v`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_health.py -v`
 Expected: PASS
 
 - [ ] **Step 11: Start Postgres and confirm it is healthy**
 
 ```bash
-cd /f/FrameMeld
+cd /f/Jhalmo
 docker compose up -d
 docker compose ps
 ```
@@ -386,7 +386,7 @@ Expected: the `postgres` service shows `healthy`.
 - [ ] **Step 12: Commit**
 
 ```bash
-cd /f/FrameMeld
+cd /f/Jhalmo
 git add .gitignore .env.example docker-compose.yml environment.yml services/backend
 git commit -m "feat: scaffold backend with health endpoint and Postgres"
 ```
@@ -396,12 +396,12 @@ git commit -m "feat: scaffold backend with health endpoint and Postgres"
 ## Task 2: Database layer and transactional test fixtures
 
 **Files:**
-- Create: `services/backend/src/framemeld/db.py`
+- Create: `services/backend/src/jhalmo/db.py`
 - Create: `services/backend/tests/conftest.py`
 - Test: exercised by every later task
 
 **Interfaces:**
-- Consumes: `framemeld.config.settings`
+- Consumes: `jhalmo.config.settings`
 - Produces: `Base` (SQLAlchemy `DeclarativeBase`), `engine`, `get_session()` async generator FastAPI dependency yielding `AsyncSession`. Test fixtures `db` (an `AsyncSession` rolled back after each test) and `client` (an `AsyncClient` whose app uses that same session).
 
 **Why this task exists separately:** the transactional-rollback fixture is the single most error-prone piece of test infrastructure in an async SQLAlchemy project. Getting it wrong produces tests that pass alone and fail together. It gets its own task and its own review.
@@ -414,7 +414,7 @@ from collections.abc import AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
-from framemeld.config import settings
+from jhalmo.config import settings
 
 
 class Base(DeclarativeBase):
@@ -443,13 +443,13 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from framemeld.api_main import app
-from framemeld.config import settings
-from framemeld.db import Base, get_session
+from jhalmo.api_main import app
+from jhalmo.config import settings
+from jhalmo.db import Base, get_session
 
 # Import every model module so Base.metadata is fully populated before
 # create_all runs. Without these imports the test schema comes out empty.
-import framemeld.models  # noqa: F401
+import jhalmo.models  # noqa: F401
 
 
 @pytest.fixture(scope="session")
@@ -507,14 +507,14 @@ async def client(db) -> AsyncClient:
 - [ ] **Step 3: Create the test database**
 
 ```bash
-docker compose exec postgres createdb -U framemeld framemeld_test
+docker compose exec postgres createdb -U jhalmo jhalmo_test
 ```
 
 If it already exists, the command errors harmlessly — that is fine.
 
 - [ ] **Step 4: Write a placeholder models package so the conftest import resolves**
 
-Create `services/backend/src/framemeld/models/__init__.py`:
+Create `services/backend/src/jhalmo/models/__init__.py`:
 
 ```python
 """SQLAlchemy models. Import every model module here so that
@@ -524,13 +524,13 @@ test-schema fixture."""
 
 - [ ] **Step 5: Run the existing test suite to confirm nothing broke**
 
-Run: `conda run --no-capture-output -n framemeld pytest -v`
+Run: `conda run --no-capture-output -n jhalmo pytest -v`
 Expected: PASS (`test_health_returns_ok`). The `db` and `client` fixtures are unused so far but must import cleanly.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add services/backend/src/framemeld/db.py services/backend/src/framemeld/models services/backend/tests/conftest.py
+git add services/backend/src/jhalmo/db.py services/backend/src/jhalmo/models services/backend/tests/conftest.py
 git commit -m "feat: add async database layer and transactional test fixtures"
 ```
 
@@ -539,7 +539,7 @@ git commit -m "feat: add async database layer and transactional test fixtures"
 ## Task 3: Canonical hashing
 
 **Files:**
-- Create: `services/backend/src/framemeld/hashing.py`
+- Create: `services/backend/src/jhalmo/hashing.py`
 - Test: `services/backend/tests/test_hashing.py`
 
 **Interfaces:**
@@ -553,7 +553,7 @@ git commit -m "feat: add async database layer and transactional test fixtures"
 Create `services/backend/tests/test_hashing.py`:
 
 ```python
-from framemeld.hashing import canonical_hash
+from jhalmo.hashing import canonical_hash
 
 
 def test_returns_64_char_lowercase_hex():
@@ -613,8 +613,8 @@ The last two tests exist to stop a future contributor "fixing" an unexpected
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_hashing.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'framemeld.hashing'`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_hashing.py -v`
+Expected: FAIL with `ModuleNotFoundError: No module named 'jhalmo.hashing'`
 
 - [ ] **Step 3: Write the implementation**
 
@@ -664,13 +664,13 @@ bills users to regenerate work that was fine.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_hashing.py -v`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_hashing.py -v`
 Expected: PASS, 9 tests
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add services/backend/src/framemeld/hashing.py services/backend/tests/test_hashing.py
+git add services/backend/src/jhalmo/hashing.py services/backend/tests/test_hashing.py
 git commit -m "feat: add canonical hashing for input_hash"
 ```
 
@@ -679,8 +679,8 @@ git commit -m "feat: add canonical hashing for input_hash"
 ## Task 4: Password hashing
 
 **Files:**
-- Create: `services/backend/src/framemeld/auth/__init__.py`
-- Create: `services/backend/src/framemeld/auth/passwords.py`
+- Create: `services/backend/src/jhalmo/auth/__init__.py`
+- Create: `services/backend/src/jhalmo/auth/passwords.py`
 - Test: `services/backend/tests/test_passwords.py`
 
 **Interfaces:**
@@ -692,7 +692,7 @@ git commit -m "feat: add canonical hashing for input_hash"
 Create `services/backend/tests/test_passwords.py`:
 
 ```python
-from framemeld.auth.passwords import hash_password, verify_password
+from jhalmo.auth.passwords import hash_password, verify_password
 
 
 def test_hash_is_not_the_plaintext():
@@ -725,12 +725,12 @@ def test_malformed_hash_returns_false_rather_than_raising():
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_passwords.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'framemeld.auth'`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_passwords.py -v`
+Expected: FAIL with `ModuleNotFoundError: No module named 'jhalmo.auth'`
 
 - [ ] **Step 3: Write the implementation**
 
-Create `services/backend/src/framemeld/auth/__init__.py` (empty), then `services/backend/src/framemeld/auth/passwords.py`:
+Create `services/backend/src/jhalmo/auth/__init__.py` (empty), then `services/backend/src/jhalmo/auth/passwords.py`:
 
 ```python
 from argon2 import PasswordHasher
@@ -752,13 +752,13 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_passwords.py -v`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_passwords.py -v`
 Expected: PASS, 5 tests
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add services/backend/src/framemeld/auth services/backend/tests/test_passwords.py
+git add services/backend/src/jhalmo/auth services/backend/tests/test_passwords.py
 git commit -m "feat: add argon2 password hashing"
 ```
 
@@ -767,8 +767,8 @@ git commit -m "feat: add argon2 password hashing"
 ## Task 5: User and Session models, Alembic, first migration
 
 **Files:**
-- Create: `services/backend/src/framemeld/models/user.py`
-- Modify: `services/backend/src/framemeld/models/__init__.py`
+- Create: `services/backend/src/jhalmo/models/user.py`
+- Modify: `services/backend/src/jhalmo/models/__init__.py`
 - Create: `services/backend/alembic.ini`
 - Create: `services/backend/migrations/env.py`
 - Create: `services/backend/migrations/script.py.mako`
@@ -776,7 +776,7 @@ git commit -m "feat: add argon2 password hashing"
 - Test: `services/backend/tests/test_models_user.py`
 
 **Interfaces:**
-- Consumes: `framemeld.db.Base`
+- Consumes: `jhalmo.db.Base`
 - Produces: `User` with columns `id: UUID`, `email: str`, `password_hash: str`, `created_at: datetime`, `deleted_at: datetime | None`. `Session` with columns `id: UUID`, `user_id: UUID`, `token_hash: str`, `expires_at: datetime`, `created_at: datetime`, `revoked_at: datetime | None`, and relationship `user`.
 
 - [ ] **Step 1: Write the failing test**
@@ -790,7 +790,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from framemeld.models.user import Session, User
+from jhalmo.models.user import Session, User
 
 
 async def test_user_persists_with_generated_id_and_timestamp(db):
@@ -832,12 +832,12 @@ async def test_session_links_to_user(db):
 
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_models_user.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'framemeld.models.user'`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_models_user.py -v`
+Expected: FAIL with `ModuleNotFoundError: No module named 'jhalmo.models.user'`
 
 - [ ] **Step 3: Write the models**
 
-Create `services/backend/src/framemeld/models/user.py`:
+Create `services/backend/src/jhalmo/models/user.py`:
 
 ```python
 import uuid
@@ -847,7 +847,7 @@ from sqlalchemy import DateTime, ForeignKey, String, func
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from framemeld.db import Base
+from jhalmo.db import Base
 
 
 class User(Base):
@@ -889,28 +889,28 @@ class Session(Base):
 
 - [ ] **Step 4: Register the models**
 
-Replace `services/backend/src/framemeld/models/__init__.py` with:
+Replace `services/backend/src/jhalmo/models/__init__.py` with:
 
 ```python
 """SQLAlchemy models. Import every model module here so that
 Base.metadata is populated for Alembic autogenerate and for the
 test-schema fixture."""
 
-from framemeld.models.user import Session, User  # noqa: F401
+from jhalmo.models.user import Session, User  # noqa: F401
 
 __all__ = ["Session", "User"]
 ```
 
 - [ ] **Step 5: Run the test to verify it passes**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_models_user.py -v`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_models_user.py -v`
 Expected: PASS, 3 tests
 
 - [ ] **Step 6: Initialise Alembic**
 
 ```bash
-cd /f/FrameMeld/services/backend
-conda run --no-capture-output -n framemeld alembic init -t async migrations
+cd /f/Jhalmo/services/backend
+conda run --no-capture-output -n jhalmo alembic init -t async migrations
 ```
 
 - [ ] **Step 7: Point Alembic at the app config**
@@ -924,9 +924,9 @@ sqlalchemy.url =
 Then replace the config block near the top of `migrations/env.py` (after the existing `config = context.config` line) with:
 
 ```python
-from framemeld.config import settings
-from framemeld.db import Base
-import framemeld.models  # noqa: F401  - populates Base.metadata
+from jhalmo.config import settings
+from jhalmo.db import Base
+import jhalmo.models  # noqa: F401  - populates Base.metadata
 
 config.set_main_option("sqlalchemy.url", settings.database_url)
 target_metadata = Base.metadata
@@ -937,15 +937,15 @@ Delete the `target_metadata = None` line that `alembic init` generated.
 - [ ] **Step 8: Generate and apply the migration**
 
 ```bash
-conda run --no-capture-output -n framemeld alembic revision --autogenerate -m "users and sessions"
-conda run --no-capture-output -n framemeld alembic upgrade head
+conda run --no-capture-output -n jhalmo alembic revision --autogenerate -m "users and sessions"
+conda run --no-capture-output -n jhalmo alembic upgrade head
 ```
 
 - [ ] **Step 9: Verify the tables exist**
 
 ```bash
-cd /f/FrameMeld
-docker compose exec postgres psql -U framemeld -c "\dt"
+cd /f/Jhalmo
+docker compose exec postgres psql -U jhalmo -c "\dt"
 ```
 
 Expected: `users`, `sessions`, and `alembic_version` are listed.
@@ -953,7 +953,7 @@ Expected: `users`, `sessions`, and `alembic_version` are listed.
 - [ ] **Step 10: Commit**
 
 ```bash
-git add services/backend/src/framemeld/models services/backend/alembic.ini services/backend/migrations services/backend/tests/test_models_user.py
+git add services/backend/src/jhalmo/models services/backend/alembic.ini services/backend/migrations services/backend/tests/test_models_user.py
 git commit -m "feat: add User and Session models with Alembic migration"
 ```
 
@@ -962,11 +962,11 @@ git commit -m "feat: add User and Session models with Alembic migration"
 ## Task 6: Session issue, resolve, and revoke
 
 **Files:**
-- Create: `services/backend/src/framemeld/auth/sessions.py`
+- Create: `services/backend/src/jhalmo/auth/sessions.py`
 - Test: `services/backend/tests/test_sessions.py`
 
 **Interfaces:**
-- Consumes: `framemeld.models.user.Session`, `framemeld.models.user.User`
+- Consumes: `jhalmo.models.user.Session`, `jhalmo.models.user.User`
 - Produces:
   - `issue_session(db: AsyncSession, user_id: uuid.UUID) -> str` — returns the **raw** token to put in the cookie
   - `resolve_session(db: AsyncSession, raw_token: str) -> User | None`
@@ -981,8 +981,8 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
-from framemeld.auth.sessions import issue_session, resolve_session, revoke_session
-from framemeld.models.user import Session, User
+from jhalmo.auth.sessions import issue_session, resolve_session, revoke_session
+from jhalmo.models.user import Session, User
 
 
 async def _make_user(db, email="u@example.com") -> User:
@@ -1065,12 +1065,12 @@ async def test_two_sessions_for_one_user_are_independent(db):
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_sessions.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'framemeld.auth.sessions'`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_sessions.py -v`
+Expected: FAIL with `ModuleNotFoundError: No module named 'jhalmo.auth.sessions'`
 
 - [ ] **Step 3: Write the implementation**
 
-Create `services/backend/src/framemeld/auth/sessions.py`:
+Create `services/backend/src/jhalmo/auth/sessions.py`:
 
 ```python
 import hashlib
@@ -1081,8 +1081,8 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 
-from framemeld.config import settings
-from framemeld.models.user import Session, User
+from jhalmo.config import settings
+from jhalmo.models.user import Session, User
 
 TOKEN_BYTES = 32
 
@@ -1133,13 +1133,13 @@ async def revoke_session(db: DbSession, raw_token: str) -> None:
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_sessions.py -v`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_sessions.py -v`
 Expected: PASS, 8 tests
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add services/backend/src/framemeld/auth/sessions.py services/backend/tests/test_sessions.py
+git add services/backend/src/jhalmo/auth/sessions.py services/backend/tests/test_sessions.py
 git commit -m "feat: add session issue, resolve, and revoke"
 ```
 
@@ -1148,9 +1148,9 @@ git commit -m "feat: add session issue, resolve, and revoke"
 ## Task 7: Auth endpoints and the current_user dependency
 
 **Files:**
-- Create: `services/backend/src/framemeld/auth/deps.py`
-- Create: `services/backend/src/framemeld/auth/router.py`
-- Modify: `services/backend/src/framemeld/api_main.py`
+- Create: `services/backend/src/jhalmo/auth/deps.py`
+- Create: `services/backend/src/jhalmo/auth/router.py`
+- Modify: `services/backend/src/jhalmo/api_main.py`
 - Test: `services/backend/tests/test_auth_api.py`
 
 **Interfaces:**
@@ -1204,7 +1204,7 @@ async def test_login_sets_a_session_cookie(client):
         "/auth/login", json={"email": "l@example.com", "password": "hunter2hunter2"}
     )
     assert response.status_code == 200
-    assert "framemeld_session" in response.cookies
+    assert "jhalmo_session" in response.cookies
 
 
 async def test_login_rejects_a_wrong_password(client):
@@ -1252,7 +1252,7 @@ async def test_logout_with_a_forged_cookie_returns_204_not_500(client):
     A stale or forged token must be a silent no-op. Without this test, a
     refactor of revoke_session to scalar_one() would turn every stale
     cookie into a 500 and the suite would stay green."""
-    client.cookies.set("framemeld_session", "not-a-real-token")
+    client.cookies.set("jhalmo_session", "not-a-real-token")
 
     response = await client.post("/auth/logout")
     assert response.status_code == 204
@@ -1267,12 +1267,12 @@ async def test_logout_without_a_cookie_returns_204(client):
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_auth_api.py -v`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_auth_api.py -v`
 Expected: FAIL — every request returns 404, because no `/auth` routes are registered yet.
 
 - [ ] **Step 3: Write the current_user dependency**
 
-Create `services/backend/src/framemeld/auth/deps.py`:
+Create `services/backend/src/jhalmo/auth/deps.py`:
 
 ```python
 from typing import Annotated
@@ -1280,10 +1280,10 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 
-from framemeld.auth.sessions import resolve_session
-from framemeld.config import settings
-from framemeld.db import get_session
-from framemeld.models.user import User
+from jhalmo.auth.sessions import resolve_session
+from jhalmo.config import settings
+from jhalmo.db import get_session
+from jhalmo.models.user import User
 
 
 async def current_user(
@@ -1306,7 +1306,7 @@ CurrentUser = Annotated[User, Depends(current_user)]
 
 - [ ] **Step 4: Write the auth router**
 
-Create `services/backend/src/framemeld/auth/router.py`:
+Create `services/backend/src/jhalmo/auth/router.py`:
 
 ```python
 import uuid
@@ -1318,12 +1318,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 
-from framemeld.auth.deps import CurrentUser
-from framemeld.auth.passwords import hash_password, verify_password
-from framemeld.auth.sessions import issue_session, revoke_session
-from framemeld.config import settings
-from framemeld.db import get_session
-from framemeld.models.user import User
+from jhalmo.auth.deps import CurrentUser
+from jhalmo.auth.passwords import hash_password, verify_password
+from jhalmo.auth.sessions import issue_session, revoke_session
+from jhalmo.config import settings
+from jhalmo.db import get_session
+from jhalmo.models.user import User
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -1418,17 +1418,17 @@ async def me(user: CurrentUser) -> User:
 
 - [ ] **Step 5: Register the router**
 
-In `services/backend/src/framemeld/api_main.py`, add the import and the include after the middleware block:
+In `services/backend/src/jhalmo/api_main.py`, add the import and the include after the middleware block:
 
 ```python
-from framemeld.auth.router import router as auth_router
+from jhalmo.auth.router import router as auth_router
 
 app.include_router(auth_router)
 ```
 
 - [ ] **Step 6: Run the tests to verify they pass**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_auth_api.py -v`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_auth_api.py -v`
 Expected: PASS, 12 tests
 
 - [ ] **Step 7: Add a login helper to conftest for later tasks**
@@ -1438,7 +1438,7 @@ Append to `services/backend/tests/conftest.py`:
 ```python
 @pytest.fixture
 async def logged_in(client) -> AsyncClient:
-    """A client that has signed up and logged in. Meld tests need an
+    """A client that has signed up and logged in. Project tests need an
     authenticated caller for every request, so this keeps them readable.
 
     Both calls are asserted: a silent failure here would hand every
@@ -1458,45 +1458,45 @@ async def logged_in(client) -> AsyncClient:
     return client
 ```
 
-Every Meld test in Tasks 9 and 10 depends on this fixture. Without the
+Every Project test in Tasks 9 and 10 depends on this fixture. Without the
 assertions a broken signup would surface as 401s inside those tests, pointing
-at Meld code rather than at the fixture.
+at Project code rather than at the fixture.
 
 - [ ] **Step 8: Run the full suite**
 
-Run: `conda run --no-capture-output -n framemeld pytest -v`
+Run: `conda run --no-capture-output -n jhalmo pytest -v`
 Expected: PASS, all tests
 
 - [ ] **Step 9: Commit**
 
 ```bash
-git add services/backend/src/framemeld/auth services/backend/src/framemeld/api_main.py services/backend/tests
+git add services/backend/src/jhalmo/auth services/backend/src/jhalmo/api_main.py services/backend/tests
 git commit -m "feat: add signup, login, logout, and current_user dependency"
 ```
 
 ---
 
-## Task 8: Meld and Story models and migration
+## Task 8: Project and Story models and migration
 
 **Files:**
-- Create: `services/backend/src/framemeld/models/meld.py`
-- Modify: `services/backend/src/framemeld/models/__init__.py`
+- Create: `services/backend/src/jhalmo/models/project.py`
+- Modify: `services/backend/src/jhalmo/models/__init__.py`
 - Create: `services/backend/migrations/versions/` (generated)
-- Test: `services/backend/tests/test_models_meld.py`
+- Test: `services/backend/tests/test_models_project.py`
 
 **Interfaces:**
-- Consumes: `framemeld.db.Base`, `framemeld.models.user.User`
+- Consumes: `jhalmo.db.Base`, `jhalmo.models.user.User`
 - Produces:
-  - `MeldStage` StrEnum with members `STORY`, `SCRIPT`, `CAST`, `SHOTS`, `FILM`
-  - `MeldStatus` StrEnum with members `DRAFT`, `COMPLETE`, `ARCHIVED`
-  - `Meld` with `id`, `user_id`, `title`, `stage`, `status`, `aspect_ratio`, `style_preset`, `moderation_state`, `created_at`, `updated_at`, `deleted_at`, relationship `story`
-  - `Story` with `id`, `meld_id` (unique), `text`, `input_hash`, `updated_at`, relationship `meld`
+  - `ProjectStage` StrEnum with members `STORY`, `SCRIPT`, `CAST`, `SHOTS`, `FILM`
+  - `ProjectStatus` StrEnum with members `DRAFT`, `COMPLETE`, `ARCHIVED`
+  - `Project` with `id`, `user_id`, `title`, `stage`, `status`, `aspect_ratio`, `style_preset`, `moderation_state`, `created_at`, `updated_at`, `deleted_at`, relationship `story`
+  - `Story` with `id`, `project_id` (unique), `text`, `input_hash`, `updated_at`, relationship `project`
 
 **Note on the columns that look premature:** `aspect_ratio`, `style_preset`, and `moderation_state` are in the spec (§5.2) and cost nothing to add now. Adding them later means a migration against live user data.
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `services/backend/tests/test_models_meld.py`:
+Create `services/backend/tests/test_models_project.py`:
 
 ```python
 import pytest
@@ -1504,8 +1504,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
-from framemeld.models.meld import Meld, MeldStage, MeldStatus, Story
-from framemeld.models.user import User
+from jhalmo.models.project import Project, ProjectStage, ProjectStatus, Story
+from jhalmo.models.user import User
 
 
 async def _make_user(db) -> User:
@@ -1515,55 +1515,55 @@ async def _make_user(db) -> User:
     return user
 
 
-async def test_meld_defaults_to_story_stage_and_draft_status(db):
+async def test_project_defaults_to_story_stage_and_draft_status(db):
     user = await _make_user(db)
-    meld = Meld(user_id=user.id, title="Untitled Meld")
-    db.add(meld)
+    project = Project(user_id=user.id, title="Untitled Project")
+    db.add(project)
     await db.flush()
 
-    assert meld.stage == MeldStage.STORY
-    assert meld.status == MeldStatus.DRAFT
-    assert meld.deleted_at is None
-    assert meld.created_at is not None
+    assert project.stage == ProjectStage.STORY
+    assert project.status == ProjectStatus.DRAFT
+    assert project.deleted_at is None
+    assert project.created_at is not None
 
 
-async def test_story_is_one_to_one_with_meld(db):
+async def test_story_is_one_to_one_with_project(db):
     user = await _make_user(db)
-    meld = Meld(user_id=user.id, title="A Meld")
-    db.add(meld)
+    project = Project(user_id=user.id, title="A Project")
+    db.add(project)
     await db.flush()
 
-    db.add(Story(meld_id=meld.id, text="Once upon a time", input_hash="abc"))
+    db.add(Story(project_id=project.id, text="Once upon a time", input_hash="abc"))
     await db.flush()
 
-    db.add(Story(meld_id=meld.id, text="A second story", input_hash="def"))
+    db.add(Story(project_id=project.id, text="A second story", input_hash="def"))
     with pytest.raises(IntegrityError):
         await db.flush()
 
 
 async def test_stage_rejects_a_value_outside_the_enum(db):
     user = await _make_user(db)
-    db.add(Meld(user_id=user.id, title="Bad", stage="nonsense"))
+    db.add(Project(user_id=user.id, title="Bad", stage="nonsense"))
     with pytest.raises((IntegrityError, LookupError, ValueError)):
         await db.flush()
 
 
-async def test_deleting_a_meld_cascades_to_its_story(db):
+async def test_deleting_a_project_cascades_to_its_story(db):
     """Hard deletes only ever happen in tests and admin cleanup, but the
     FK must not leave orphaned stories behind when they do."""
     user = await _make_user(db)
-    meld = Meld(user_id=user.id, title="Doomed")
-    db.add(meld)
+    project = Project(user_id=user.id, title="Doomed")
+    db.add(project)
     await db.flush()
-    db.add(Story(meld_id=meld.id, text="text", input_hash="abc"))
+    db.add(Story(project_id=project.id, text="text", input_hash="abc"))
     await db.flush()
-    meld_id = meld.id
+    project_id = project.id
 
     # Load the relationship before deleting: under asyncio, an ORM cascade
     # over an unloaded relationship raises MissingGreenlet.
     loaded = (
         await db.execute(
-            select(Meld).options(selectinload(Meld.story)).where(Meld.id == meld_id)
+            select(Project).options(selectinload(Project.story)).where(Project.id == project_id)
         )
     ).scalar_one()
 
@@ -1571,19 +1571,19 @@ async def test_deleting_a_meld_cascades_to_its_story(db):
     await db.flush()
 
     orphan = (
-        await db.execute(select(Story).where(Story.meld_id == meld_id))
+        await db.execute(select(Story).where(Story.project_id == project_id))
     ).scalar_one_or_none()
     assert orphan is None
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_models_meld.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'framemeld.models.meld'`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_models_project.py -v`
+Expected: FAIL with `ModuleNotFoundError: No module named 'jhalmo.models.project'`
 
 - [ ] **Step 3: Write the models**
 
-Create `services/backend/src/framemeld/models/meld.py`:
+Create `services/backend/src/jhalmo/models/project.py`:
 
 ```python
 import enum
@@ -1594,10 +1594,10 @@ from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from framemeld.db import Base
+from jhalmo.db import Base
 
 
-class MeldStage(enum.StrEnum):
+class ProjectStage(enum.StrEnum):
     STORY = "story"
     SCRIPT = "script"
     CAST = "cast"
@@ -1605,7 +1605,7 @@ class MeldStage(enum.StrEnum):
     FILM = "film"
 
 
-class MeldStatus(enum.StrEnum):
+class ProjectStatus(enum.StrEnum):
     DRAFT = "draft"
     COMPLETE = "complete"
     ARCHIVED = "archived"
@@ -1645,8 +1645,8 @@ def _enum_column(enum_cls: type[enum.StrEnum], constraint_name: str) -> Enum:
     )
 
 
-class Meld(Base):
-    __tablename__ = "melds"
+class Project(Base):
+    __tablename__ = "projects"
 
     id: Mapped[uuid.UUID] = mapped_column(
         PgUUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -1657,14 +1657,14 @@ class Meld(Base):
     title: Mapped[str] = mapped_column(String(200))
 
     # See _enum_column above for why all four Enum arguments are required.
-    stage: Mapped[MeldStage] = mapped_column(
-        _enum_column(MeldStage, "meld_stage"), default=MeldStage.STORY
+    stage: Mapped[ProjectStage] = mapped_column(
+        _enum_column(ProjectStage, "project_stage"), default=ProjectStage.STORY
     )
-    status: Mapped[MeldStatus] = mapped_column(
-        _enum_column(MeldStatus, "meld_status"), default=MeldStatus.DRAFT
+    status: Mapped[ProjectStatus] = mapped_column(
+        _enum_column(ProjectStatus, "project_status"), default=ProjectStatus.DRAFT
     )
     moderation_state: Mapped[ModerationState] = mapped_column(
-        _enum_column(ModerationState, "meld_moderation_state"),
+        _enum_column(ModerationState, "project_moderation_state"),
         default=ModerationState.PENDING,
     )
 
@@ -1680,7 +1680,7 @@ class Meld(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     story: Mapped["Story | None"] = relationship(
-        back_populates="meld", cascade="all, delete-orphan", uselist=False
+        back_populates="project", cascade="all, delete-orphan", uselist=False
     )
 
 
@@ -1690,8 +1690,8 @@ class Story(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         PgUUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    meld_id: Mapped[uuid.UUID] = mapped_column(
-        PgUUID(as_uuid=True), ForeignKey("melds.id", ondelete="CASCADE"), unique=True, index=True
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        PgUUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), unique=True, index=True
     )
     text: Mapped[str] = mapped_column(Text, default="")
     input_hash: Mapped[str] = mapped_column(String(64))
@@ -1699,25 +1699,25 @@ class Story(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
-    meld: Mapped["Meld"] = relationship(back_populates="story")
+    project: Mapped["Project"] = relationship(back_populates="story")
 ```
 
 - [ ] **Step 4: Register the models**
 
-Replace `services/backend/src/framemeld/models/__init__.py` with:
+Replace `services/backend/src/jhalmo/models/__init__.py` with:
 
 ```python
 """SQLAlchemy models. Import every model module here so that
 Base.metadata is populated for Alembic autogenerate and for the
 test-schema fixture."""
 
-from framemeld.models.meld import Meld, MeldStage, MeldStatus, ModerationState, Story  # noqa: F401
-from framemeld.models.user import Session, User  # noqa: F401
+from jhalmo.models.project import Project, ProjectStage, ProjectStatus, ModerationState, Story  # noqa: F401
+from jhalmo.models.user import Session, User  # noqa: F401
 
 __all__ = [
-    "Meld",
-    "MeldStage",
-    "MeldStatus",
+    "Project",
+    "ProjectStage",
+    "ProjectStatus",
     "ModerationState",
     "Session",
     "Story",
@@ -1727,64 +1727,64 @@ __all__ = [
 
 - [ ] **Step 5: Run the tests to verify they pass**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_models_meld.py -v`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_models_project.py -v`
 Expected: PASS, 4 tests
 
 - [ ] **Step 6: Generate and apply the migration**
 
 ```bash
-cd /f/FrameMeld/services/backend
-conda run --no-capture-output -n framemeld alembic revision --autogenerate -m "melds and stories"
-conda run --no-capture-output -n framemeld alembic upgrade head
+cd /f/Jhalmo/services/backend
+conda run --no-capture-output -n jhalmo alembic revision --autogenerate -m "projects and stories"
+conda run --no-capture-output -n jhalmo alembic upgrade head
 ```
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add services/backend/src/framemeld/models services/backend/migrations services/backend/tests/test_models_meld.py
-git commit -m "feat: add Meld and Story models with migration"
+git add services/backend/src/jhalmo/models services/backend/migrations services/backend/tests/test_models_project.py
+git commit -m "feat: add Project and Story models with migration"
 ```
 
 ---
 
-## Task 9: Meld service layer
+## Task 9: Project service layer
 
 **Files:**
-- Create: `services/backend/src/framemeld/melds/__init__.py`
-- Create: `services/backend/src/framemeld/melds/service.py`
-- Test: `services/backend/tests/test_melds_service.py`
+- Create: `services/backend/src/jhalmo/projects/__init__.py`
+- Create: `services/backend/src/jhalmo/projects/service.py`
+- Test: `services/backend/tests/test_projects_service.py`
 
 **Interfaces:**
-- Consumes: `Meld`, `Story`, `MeldStage`, `canonical_hash`
+- Consumes: `Project`, `Story`, `ProjectStage`, `canonical_hash`
 - Produces, all taking `db: AsyncSession` first and all scoped by `user_id`:
-  - `create_meld(db, user_id: uuid.UUID, title: str) -> Meld` — also creates the empty Story
-  - `list_melds(db, user_id: uuid.UUID) -> list[Meld]` — newest first, excludes soft-deleted
-  - `get_meld(db, user_id: uuid.UUID, meld_id: uuid.UUID) -> Meld | None`
-  - `rename_meld(db, user_id, meld_id, title: str) -> Meld | None`
-  - `soft_delete_meld(db, user_id, meld_id) -> bool`
-  - `save_story(db, user_id, meld_id, text: str) -> Story | None`
+  - `create_project(db, user_id: uuid.UUID, title: str) -> Project` — also creates the empty Story
+  - `list_projects(db, user_id: uuid.UUID) -> list[Project]` — newest first, excludes soft-deleted
+  - `get_project(db, user_id: uuid.UUID, project_id: uuid.UUID) -> Project | None`
+  - `rename_project(db, user_id, project_id, title: str) -> Project | None`
+  - `soft_delete_project(db, user_id, project_id) -> bool`
+  - `save_story(db, user_id, project_id, text: str) -> Story | None`
   - `story_hash(text: str) -> str`
 
-**Why the service layer is separate from the router:** the M2 worker calls `get_meld` and `save_story` directly, without HTTP. Logic in route handlers would have to be duplicated or awkwardly re-invoked.
+**Why the service layer is separate from the router:** the M2 worker calls `get_project` and `save_story` directly, without HTTP. Logic in route handlers would have to be duplicated or awkwardly re-invoked.
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `services/backend/tests/test_melds_service.py`:
+Create `services/backend/tests/test_projects_service.py`:
 
 ```python
 import uuid
 
-from framemeld.melds.service import (
-    create_meld,
-    get_meld,
-    list_melds,
-    rename_meld,
+from jhalmo.projects.service import (
+    create_project,
+    get_project,
+    list_projects,
+    rename_project,
     save_story,
-    soft_delete_meld,
+    soft_delete_project,
     story_hash,
 )
-from framemeld.models.meld import MeldStage
-from framemeld.models.user import User
+from jhalmo.models.project import ProjectStage
+from jhalmo.models.user import User
 
 
 async def _make_user(db, email) -> User:
@@ -1794,93 +1794,93 @@ async def _make_user(db, email) -> User:
     return user
 
 
-async def test_create_meld_also_creates_an_empty_story(db):
+async def test_create_project_also_creates_an_empty_story(db):
     user = await _make_user(db, "a@example.com")
-    created = await create_meld(db, user.id, "My First Meld")
+    created = await create_project(db, user.id, "My First Project")
 
-    meld = await get_meld(db, user.id, created.id)
-    assert meld is not None
-    assert meld.title == "My First Meld"
-    assert meld.stage == MeldStage.STORY
-    assert meld.story is not None
-    assert meld.story.text == ""
-    assert meld.story.input_hash == story_hash("")
+    project = await get_project(db, user.id, created.id)
+    assert project is not None
+    assert project.title == "My First Project"
+    assert project.stage == ProjectStage.STORY
+    assert project.story is not None
+    assert project.story.text == ""
+    assert project.story.input_hash == story_hash("")
 
 
-async def test_list_melds_returns_newest_first(db):
+async def test_list_projects_returns_newest_first(db):
     user = await _make_user(db, "b@example.com")
-    first = await create_meld(db, user.id, "First")
-    second = await create_meld(db, user.id, "Second")
+    first = await create_project(db, user.id, "First")
+    second = await create_project(db, user.id, "Second")
 
-    melds = await list_melds(db, user.id)
-    assert [m.id for m in melds] == [second.id, first.id]
+    projects = await list_projects(db, user.id)
+    assert [m.id for m in projects] == [second.id, first.id]
 
 
-async def test_list_melds_excludes_other_users_melds(db):
+async def test_list_projects_excludes_other_users_projects(db):
     alice = await _make_user(db, "alice@example.com")
     bob = await _make_user(db, "bob@example.com")
-    await create_meld(db, alice.id, "Alice's Meld")
+    await create_project(db, alice.id, "Alice's Project")
 
-    assert await list_melds(db, bob.id) == []
+    assert await list_projects(db, bob.id) == []
 
 
-async def test_list_melds_excludes_soft_deleted(db):
+async def test_list_projects_excludes_soft_deleted(db):
     user = await _make_user(db, "c@example.com")
-    keep = await create_meld(db, user.id, "Keep")
-    drop = await create_meld(db, user.id, "Drop")
+    keep = await create_project(db, user.id, "Keep")
+    drop = await create_project(db, user.id, "Drop")
 
-    assert await soft_delete_meld(db, user.id, drop.id) is True
+    assert await soft_delete_project(db, user.id, drop.id) is True
 
-    melds = await list_melds(db, user.id)
-    assert [m.id for m in melds] == [keep.id]
+    projects = await list_projects(db, user.id)
+    assert [m.id for m in projects] == [keep.id]
 
 
-async def test_get_meld_returns_none_for_another_users_meld(db):
+async def test_get_project_returns_none_for_another_users_project(db):
     alice = await _make_user(db, "alice2@example.com")
     bob = await _make_user(db, "bob2@example.com")
-    meld = await create_meld(db, alice.id, "Private")
+    project = await create_project(db, alice.id, "Private")
 
-    assert await get_meld(db, bob.id, meld.id) is None
+    assert await get_project(db, bob.id, project.id) is None
 
 
-async def test_get_meld_returns_none_for_an_unknown_id(db):
+async def test_get_project_returns_none_for_an_unknown_id(db):
     user = await _make_user(db, "d@example.com")
-    assert await get_meld(db, user.id, uuid.uuid4()) is None
+    assert await get_project(db, user.id, uuid.uuid4()) is None
 
 
 async def test_soft_delete_does_not_remove_the_row(db):
     user = await _make_user(db, "e@example.com")
-    meld = await create_meld(db, user.id, "Doomed")
+    project = await create_project(db, user.id, "Doomed")
 
-    await soft_delete_meld(db, user.id, meld.id)
+    await soft_delete_project(db, user.id, project.id)
 
-    assert await get_meld(db, user.id, meld.id) is None
+    assert await get_project(db, user.id, project.id) is None
     # The row still exists, it is only filtered out.
-    assert meld.deleted_at is not None
+    assert project.deleted_at is not None
 
 
-async def test_soft_delete_returns_false_for_another_users_meld(db):
+async def test_soft_delete_returns_false_for_another_users_project(db):
     alice = await _make_user(db, "alice3@example.com")
     bob = await _make_user(db, "bob3@example.com")
-    meld = await create_meld(db, alice.id, "Alice's")
+    project = await create_project(db, alice.id, "Alice's")
 
-    assert await soft_delete_meld(db, bob.id, meld.id) is False
+    assert await soft_delete_project(db, bob.id, project.id) is False
 
 
-async def test_rename_meld_changes_the_title(db):
+async def test_rename_project_changes_the_title(db):
     user = await _make_user(db, "f@example.com")
-    meld = await create_meld(db, user.id, "Old Name")
+    project = await create_project(db, user.id, "Old Name")
 
-    renamed = await rename_meld(db, user.id, meld.id, "New Name")
+    renamed = await rename_project(db, user.id, project.id, "New Name")
     assert renamed is not None
     assert renamed.title == "New Name"
 
 
 async def test_save_story_stores_the_text_and_its_hash(db):
     user = await _make_user(db, "g@example.com")
-    meld = await create_meld(db, user.id, "Storied")
+    project = await create_project(db, user.id, "Storied")
 
-    story = await save_story(db, user.id, meld.id, "Once upon a time")
+    story = await save_story(db, user.id, project.id, "Once upon a time")
     assert story is not None
     assert story.text == "Once upon a time"
     assert story.input_hash == story_hash("Once upon a time")
@@ -1890,42 +1890,42 @@ async def test_save_story_is_idempotent_for_unchanged_text(db):
     """Autosave fires often. Re-saving identical text must produce an
     identical hash, so that M2's staleness check sees no change."""
     user = await _make_user(db, "h@example.com")
-    meld = await create_meld(db, user.id, "Same")
+    project = await create_project(db, user.id, "Same")
 
-    first = await save_story(db, user.id, meld.id, "unchanged")
+    first = await save_story(db, user.id, project.id, "unchanged")
     first_hash = first.input_hash
-    second = await save_story(db, user.id, meld.id, "unchanged")
+    second = await save_story(db, user.id, project.id, "unchanged")
 
     assert second.input_hash == first_hash
 
 
 async def test_save_story_changes_the_hash_when_the_text_changes(db):
     user = await _make_user(db, "i@example.com")
-    meld = await create_meld(db, user.id, "Changing")
+    project = await create_project(db, user.id, "Changing")
 
-    first = await save_story(db, user.id, meld.id, "version one")
+    first = await save_story(db, user.id, project.id, "version one")
     first_hash = first.input_hash
-    second = await save_story(db, user.id, meld.id, "version two")
+    second = await save_story(db, user.id, project.id, "version two")
 
     assert second.input_hash != first_hash
 
 
-async def test_save_story_returns_none_for_another_users_meld(db):
+async def test_save_story_returns_none_for_another_users_project(db):
     alice = await _make_user(db, "alice4@example.com")
     bob = await _make_user(db, "bob4@example.com")
-    meld = await create_meld(db, alice.id, "Alice's")
+    project = await create_project(db, alice.id, "Alice's")
 
-    assert await save_story(db, bob.id, meld.id, "intruder") is None
+    assert await save_story(db, bob.id, project.id, "intruder") is None
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_melds_service.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'framemeld.melds'`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_projects_service.py -v`
+Expected: FAIL with `ModuleNotFoundError: No module named 'jhalmo.projects'`
 
 - [ ] **Step 3: Write the service**
 
-Create `services/backend/src/framemeld/melds/__init__.py` (empty), then `services/backend/src/framemeld/melds/service.py`:
+Create `services/backend/src/jhalmo/projects/__init__.py` (empty), then `services/backend/src/jhalmo/projects/service.py`:
 
 ```python
 import uuid
@@ -1935,8 +1935,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 from sqlalchemy.orm import selectinload
 
-from framemeld.hashing import canonical_hash
-from framemeld.models.meld import Meld, Story
+from jhalmo.hashing import canonical_hash
+from jhalmo.models.project import Project, Story
 
 
 def story_hash(text: str) -> str:
@@ -1945,74 +1945,74 @@ def story_hash(text: str) -> str:
     return canonical_hash({"kind": "story", "text": text})
 
 
-async def create_meld(db: DbSession, user_id: uuid.UUID, title: str) -> Meld:
+async def create_project(db: DbSession, user_id: uuid.UUID, title: str) -> Project:
     # created_at and updated_at are set explicitly rather than left to the
     # columns' server_default=func.now(). Postgres's now() is frozen for the
-    # whole transaction, so two Melds created in the same transaction (as
+    # whole transaction, so two Projects created in the same transaction (as
     # happens in tests) would otherwise share a created_at and leave
     # "newest first" ordering undefined between them.
     #
-    # Both come from one value so a new Meld cannot show updated_at before
+    # Both come from one value so a new Project cannot show updated_at before
     # created_at if the app and database clocks differ. The server defaults
     # stay in place as the fallback for any other insert path.
     now = datetime.now(UTC)
-    meld = Meld(user_id=user_id, title=title, created_at=now, updated_at=now)
-    db.add(meld)
+    project = Project(user_id=user_id, title=title, created_at=now, updated_at=now)
+    db.add(project)
     await db.flush()
 
-    # Every Meld has a Story from birth, so the editor never has to handle
+    # Every Project has a Story from birth, so the editor never has to handle
     # a missing one.
-    db.add(Story(meld_id=meld.id, text="", input_hash=story_hash("")))
+    db.add(Story(project_id=project.id, text="", input_hash=story_hash("")))
     await db.flush()
-    return meld
+    return project
 
 
-async def list_melds(db: DbSession, user_id: uuid.UUID) -> list[Meld]:
+async def list_projects(db: DbSession, user_id: uuid.UUID) -> list[Project]:
     result = await db.execute(
-        select(Meld)
-        .where(Meld.user_id == user_id, Meld.deleted_at.is_(None))
-        .order_by(Meld.created_at.desc())
+        select(Project)
+        .where(Project.user_id == user_id, Project.deleted_at.is_(None))
+        .order_by(Project.created_at.desc())
     )
     return list(result.scalars().all())
 
 
-async def get_meld(db: DbSession, user_id: uuid.UUID, meld_id: uuid.UUID) -> Meld | None:
+async def get_project(db: DbSession, user_id: uuid.UUID, project_id: uuid.UUID) -> Project | None:
     result = await db.execute(
-        select(Meld)
-        .options(selectinload(Meld.story))
-        .where(Meld.id == meld_id, Meld.user_id == user_id, Meld.deleted_at.is_(None))
+        select(Project)
+        .options(selectinload(Project.story))
+        .where(Project.id == project_id, Project.user_id == user_id, Project.deleted_at.is_(None))
     )
     return result.scalar_one_or_none()
 
 
-async def rename_meld(
-    db: DbSession, user_id: uuid.UUID, meld_id: uuid.UUID, title: str
-) -> Meld | None:
-    meld = await get_meld(db, user_id, meld_id)
-    if meld is None:
+async def rename_project(
+    db: DbSession, user_id: uuid.UUID, project_id: uuid.UUID, title: str
+) -> Project | None:
+    project = await get_project(db, user_id, project_id)
+    if project is None:
         return None
-    meld.title = title
+    project.title = title
     await db.flush()
-    return meld
+    return project
 
 
-async def soft_delete_meld(db: DbSession, user_id: uuid.UUID, meld_id: uuid.UUID) -> bool:
-    meld = await get_meld(db, user_id, meld_id)
-    if meld is None:
+async def soft_delete_project(db: DbSession, user_id: uuid.UUID, project_id: uuid.UUID) -> bool:
+    project = await get_project(db, user_id, project_id)
+    if project is None:
         return False
-    meld.deleted_at = datetime.now(UTC)
+    project.deleted_at = datetime.now(UTC)
     await db.flush()
     return True
 
 
 async def save_story(
-    db: DbSession, user_id: uuid.UUID, meld_id: uuid.UUID, text: str
+    db: DbSession, user_id: uuid.UUID, project_id: uuid.UUID, text: str
 ) -> Story | None:
-    meld = await get_meld(db, user_id, meld_id)
-    if meld is None:
+    project = await get_project(db, user_id, project_id)
+    if project is None:
         return None
 
-    result = await db.execute(select(Story).where(Story.meld_id == meld_id))
+    result = await db.execute(select(Story).where(Story.project_id == project_id))
     story = result.scalar_one()
     story.text = text
     story.input_hash = story_hash(text)
@@ -2022,82 +2022,82 @@ async def save_story(
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_melds_service.py -v`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_projects_service.py -v`
 Expected: PASS, 13 tests
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add services/backend/src/framemeld/melds services/backend/tests/test_melds_service.py
-git commit -m "feat: add Meld service layer with user scoping and soft delete"
+git add services/backend/src/jhalmo/projects services/backend/tests/test_projects_service.py
+git commit -m "feat: add Project service layer with user scoping and soft delete"
 ```
 
 ---
 
-## Task 10: Meld HTTP endpoints
+## Task 10: Project HTTP endpoints
 
 **Files:**
-- Create: `services/backend/src/framemeld/melds/schemas.py`
-- Create: `services/backend/src/framemeld/melds/router.py`
-- Modify: `services/backend/src/framemeld/api_main.py`
-- Test: `services/backend/tests/test_melds_api.py`
+- Create: `services/backend/src/jhalmo/projects/schemas.py`
+- Create: `services/backend/src/jhalmo/projects/router.py`
+- Modify: `services/backend/src/jhalmo/api_main.py`
+- Test: `services/backend/tests/test_projects_api.py`
 
 **Interfaces:**
-- Consumes: everything from `melds/service.py`, `CurrentUser`, `get_session`
+- Consumes: everything from `projects/service.py`, `CurrentUser`, `get_session`
 - Produces:
-  - `POST /melds` `{title?}` → 201 `MeldOut`
-  - `GET /melds` → 200 `list[MeldSummary]`
-  - `GET /melds/{meld_id}` → 200 `MeldDetail` (includes `story`)
-  - `PATCH /melds/{meld_id}` `{title}` → 200 `MeldOut`
-  - `DELETE /melds/{meld_id}` → 204
-  - `PUT /melds/{meld_id}/story` `{text}` → 200 `StoryOut`
-  - Pydantic models `MeldCreate`, `MeldRename`, `StorySave`, `MeldOut`, `MeldSummary`, `MeldDetail`, `StoryOut`
+  - `POST /projects` `{title?}` → 201 `ProjectOut`
+  - `GET /projects` → 200 `list[ProjectSummary]`
+  - `GET /projects/{project_id}` → 200 `ProjectDetail` (includes `story`)
+  - `PATCH /projects/{project_id}` `{title}` → 200 `ProjectOut`
+  - `DELETE /projects/{project_id}` → 204
+  - `PUT /projects/{project_id}/story` `{text}` → 200 `StoryOut`
+  - Pydantic models `ProjectCreate`, `ProjectRename`, `StorySave`, `ProjectOut`, `ProjectSummary`, `ProjectDetail`, `StoryOut`
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `services/backend/tests/test_melds_api.py`:
+Create `services/backend/tests/test_projects_api.py`:
 
 ```python
 import uuid
 
 
-async def test_create_meld_returns_201_with_a_default_title(logged_in):
-    response = await logged_in.post("/melds", json={})
+async def test_create_project_returns_201_with_a_default_title(logged_in):
+    response = await logged_in.post("/projects", json={})
     assert response.status_code == 201
     body = response.json()
-    assert body["title"] == "Untitled Meld"
+    assert body["title"] == "Untitled Project"
     assert body["stage"] == "story"
     assert body["status"] == "draft"
 
 
-async def test_create_meld_accepts_a_title(logged_in):
-    response = await logged_in.post("/melds", json={"title": "The Lighthouse"})
+async def test_create_project_accepts_a_title(logged_in):
+    response = await logged_in.post("/projects", json={"title": "The Lighthouse"})
     assert response.status_code == 201
     assert response.json()["title"] == "The Lighthouse"
 
 
-async def test_create_meld_requires_authentication(client):
-    response = await client.post("/melds", json={})
+async def test_create_project_requires_authentication(client):
+    response = await client.post("/projects", json={})
     assert response.status_code == 401
 
 
-async def test_list_melds_returns_newest_first(logged_in):
-    await logged_in.post("/melds", json={"title": "First"})
-    await logged_in.post("/melds", json={"title": "Second"})
+async def test_list_projects_returns_newest_first(logged_in):
+    await logged_in.post("/projects", json={"title": "First"})
+    await logged_in.post("/projects", json={"title": "Second"})
 
-    response = await logged_in.get("/melds")
+    response = await logged_in.get("/projects")
     assert response.status_code == 200
     assert [m["title"] for m in response.json()] == ["Second", "First"]
 
 
-async def test_list_melds_requires_authentication(client):
-    assert (await client.get("/melds")).status_code == 401
+async def test_list_projects_requires_authentication(client):
+    assert (await client.get("/projects")).status_code == 401
 
 
-async def test_get_meld_includes_the_story(logged_in):
-    created = (await logged_in.post("/melds", json={"title": "With Story"})).json()
+async def test_get_project_includes_the_story(logged_in):
+    created = (await logged_in.post("/projects", json={"title": "With Story"})).json()
 
-    response = await logged_in.get(f"/melds/{created['id']}")
+    response = await logged_in.get(f"/projects/{created['id']}")
     assert response.status_code == 200
     body = response.json()
     assert body["title"] == "With Story"
@@ -2105,105 +2105,105 @@ async def test_get_meld_includes_the_story(logged_in):
     assert len(body["story"]["input_hash"]) == 64
 
 
-async def test_get_meld_returns_404_for_an_unknown_id(logged_in):
-    response = await logged_in.get(f"/melds/{uuid.uuid4()}")
+async def test_get_project_returns_404_for_an_unknown_id(logged_in):
+    response = await logged_in.get(f"/projects/{uuid.uuid4()}")
     assert response.status_code == 404
 
 
-async def test_get_meld_returns_404_for_another_users_meld(client):
-    """404 rather than 403 — the response must not confirm that the Meld
+async def test_get_project_returns_404_for_another_users_project(client):
+    """404 rather than 403 — the response must not confirm that the Project
     exists at all."""
     await client.post("/auth/signup", json={"email": "alice@example.com", "password": "hunter2hunter2"})
     await client.post("/auth/login", json={"email": "alice@example.com", "password": "hunter2hunter2"})
-    created = (await client.post("/melds", json={"title": "Alice's"})).json()
+    created = (await client.post("/projects", json={"title": "Alice's"})).json()
     await client.post("/auth/logout")
 
     await client.post("/auth/signup", json={"email": "bob@example.com", "password": "hunter2hunter2"})
     await client.post("/auth/login", json={"email": "bob@example.com", "password": "hunter2hunter2"})
 
-    response = await client.get(f"/melds/{created['id']}")
+    response = await client.get(f"/projects/{created['id']}")
     assert response.status_code == 404
 
 
-async def test_rename_meld(logged_in):
-    created = (await logged_in.post("/melds", json={"title": "Old"})).json()
+async def test_rename_project(logged_in):
+    created = (await logged_in.post("/projects", json={"title": "Old"})).json()
 
-    response = await logged_in.patch(f"/melds/{created['id']}", json={"title": "New"})
+    response = await logged_in.patch(f"/projects/{created['id']}", json={"title": "New"})
     assert response.status_code == 200
     assert response.json()["title"] == "New"
 
 
 async def test_rename_rejects_an_empty_title(logged_in):
-    created = (await logged_in.post("/melds", json={"title": "Old"})).json()
-    response = await logged_in.patch(f"/melds/{created['id']}", json={"title": ""})
+    created = (await logged_in.post("/projects", json={"title": "Old"})).json()
+    response = await logged_in.patch(f"/projects/{created['id']}", json={"title": ""})
     assert response.status_code == 422
 
 
-async def test_delete_meld_removes_it_from_the_list(logged_in):
-    created = (await logged_in.post("/melds", json={"title": "Doomed"})).json()
+async def test_delete_project_removes_it_from_the_list(logged_in):
+    created = (await logged_in.post("/projects", json={"title": "Doomed"})).json()
 
-    assert (await logged_in.delete(f"/melds/{created['id']}")).status_code == 204
-    assert (await logged_in.get("/melds")).json() == []
-    assert (await logged_in.get(f"/melds/{created['id']}")).status_code == 404
+    assert (await logged_in.delete(f"/projects/{created['id']}")).status_code == 204
+    assert (await logged_in.get("/projects")).json() == []
+    assert (await logged_in.get(f"/projects/{created['id']}")).status_code == 404
 
 
-async def test_delete_meld_returns_404_for_an_unknown_id(logged_in):
-    assert (await logged_in.delete(f"/melds/{uuid.uuid4()}")).status_code == 404
+async def test_delete_project_returns_404_for_an_unknown_id(logged_in):
+    assert (await logged_in.delete(f"/projects/{uuid.uuid4()}")).status_code == 404
 
 
 async def test_save_story_persists_the_text(logged_in):
-    created = (await logged_in.post("/melds", json={"title": "Writing"})).json()
+    created = (await logged_in.post("/projects", json={"title": "Writing"})).json()
 
     save = await logged_in.put(
-        f"/melds/{created['id']}/story", json={"text": "It was a dark and stormy night."}
+        f"/projects/{created['id']}/story", json={"text": "It was a dark and stormy night."}
     )
     assert save.status_code == 200
     assert save.json()["text"] == "It was a dark and stormy night."
 
-    reloaded = await logged_in.get(f"/melds/{created['id']}")
+    reloaded = await logged_in.get(f"/projects/{created['id']}")
     assert reloaded.json()["story"]["text"] == "It was a dark and stormy night."
 
 
 async def test_save_story_changes_the_input_hash(logged_in):
-    created = (await logged_in.post("/melds", json={"title": "Hashing"})).json()
+    created = (await logged_in.post("/projects", json={"title": "Hashing"})).json()
 
-    first = (await logged_in.put(f"/melds/{created['id']}/story", json={"text": "one"})).json()
-    second = (await logged_in.put(f"/melds/{created['id']}/story", json={"text": "two"})).json()
+    first = (await logged_in.put(f"/projects/{created['id']}/story", json={"text": "one"})).json()
+    second = (await logged_in.put(f"/projects/{created['id']}/story", json={"text": "two"})).json()
 
     assert first["input_hash"] != second["input_hash"]
 
 
 async def test_save_story_accepts_an_empty_string(logged_in):
     """Clearing the editor is a legitimate save, not a validation error."""
-    created = (await logged_in.post("/melds", json={"title": "Emptying"})).json()
-    await logged_in.put(f"/melds/{created['id']}/story", json={"text": "something"})
+    created = (await logged_in.post("/projects", json={"title": "Emptying"})).json()
+    await logged_in.put(f"/projects/{created['id']}/story", json={"text": "something"})
 
-    response = await logged_in.put(f"/melds/{created['id']}/story", json={"text": ""})
+    response = await logged_in.put(f"/projects/{created['id']}/story", json={"text": ""})
     assert response.status_code == 200
     assert response.json()["text"] == ""
 
 
-async def test_save_story_returns_404_for_another_users_meld(client):
+async def test_save_story_returns_404_for_another_users_project(client):
     await client.post("/auth/signup", json={"email": "alice5@example.com", "password": "hunter2hunter2"})
     await client.post("/auth/login", json={"email": "alice5@example.com", "password": "hunter2hunter2"})
-    created = (await client.post("/melds", json={"title": "Alice's"})).json()
+    created = (await client.post("/projects", json={"title": "Alice's"})).json()
     await client.post("/auth/logout")
 
     await client.post("/auth/signup", json={"email": "bob5@example.com", "password": "hunter2hunter2"})
     await client.post("/auth/login", json={"email": "bob5@example.com", "password": "hunter2hunter2"})
 
-    response = await client.put(f"/melds/{created['id']}/story", json={"text": "intruder"})
+    response = await client.put(f"/projects/{created['id']}/story", json={"text": "intruder"})
     assert response.status_code == 404
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_melds_api.py -v`
-Expected: FAIL — every request returns 404, because no `/melds` routes are registered.
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_projects_api.py -v`
+Expected: FAIL — every request returns 404, because no `/projects` routes are registered.
 
 - [ ] **Step 3: Write the schemas**
 
-Create `services/backend/src/framemeld/melds/schemas.py`:
+Create `services/backend/src/jhalmo/projects/schemas.py`:
 
 ```python
 import uuid
@@ -2212,11 +2212,11 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class MeldCreate(BaseModel):
-    title: str = Field(default="Untitled Meld", min_length=1, max_length=200)
+class ProjectCreate(BaseModel):
+    title: str = Field(default="Untitled Project", min_length=1, max_length=200)
 
 
-class MeldRename(BaseModel):
+class ProjectRename(BaseModel):
     title: str = Field(min_length=1, max_length=200)
 
 
@@ -2233,7 +2233,7 @@ class StoryOut(BaseModel):
     updated_at: datetime
 
 
-class MeldOut(BaseModel):
+class ProjectOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -2245,28 +2245,28 @@ class MeldOut(BaseModel):
     updated_at: datetime
 
 
-class MeldSummary(MeldOut):
+class ProjectSummary(ProjectOut):
     pass
 
 
-class MeldDetail(MeldOut):
+class ProjectDetail(ProjectOut):
     story: StoryOut | None
 ```
 
-**`MeldOut` deliberately has no `story` field, and must not gain one.** Only
-`get_meld` eager-loads the relationship (`selectinload(Meld.story)`);
-`list_melds` and `create_meld` return Melds whose `story` is unloaded. Reading
+**`ProjectOut` deliberately has no `story` field, and must not gain one.** Only
+`get_project` eager-loads the relationship (`selectinload(Project.story)`);
+`list_projects` and `create_project` return Projects whose `story` is unloaded. Reading
 an unloaded relationship under asyncio raises `MissingGreenlet`, so adding
-`story` to `MeldOut` would break `GET /melds` and `POST /melds` immediately —
-and only at runtime, since Pydantic cannot see the difference. `MeldDetail` is
+`story` to `ProjectOut` would break `GET /projects` and `POST /projects` immediately —
+and only at runtime, since Pydantic cannot see the difference. `ProjectDetail` is
 the one model that exposes it, and it is used by exactly one route, the one
 whose service call eager-loads. If a future endpoint needs the story, give it
-`MeldDetail` and a service call that eager-loads, rather than widening
-`MeldOut`.
+`ProjectDetail` and a service call that eager-loads, rather than widening
+`ProjectOut`.
 
 - [ ] **Step 4: Write the router**
 
-Create `services/backend/src/framemeld/melds/router.py`:
+Create `services/backend/src/jhalmo/projects/router.py`:
 
 ```python
 import uuid
@@ -2275,20 +2275,20 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 
-from framemeld.auth.deps import CurrentUser
-from framemeld.db import get_session
-from framemeld.melds import service
-from framemeld.melds.schemas import (
-    MeldCreate,
-    MeldDetail,
-    MeldOut,
-    MeldRename,
-    MeldSummary,
+from jhalmo.auth.deps import CurrentUser
+from jhalmo.db import get_session
+from jhalmo.projects import service
+from jhalmo.projects.schemas import (
+    ProjectCreate,
+    ProjectDetail,
+    ProjectOut,
+    ProjectRename,
+    ProjectSummary,
     StoryOut,
     StorySave,
 )
 
-router = APIRouter(prefix="/melds", tags=["melds"])
+router = APIRouter(prefix="/projects", tags=["projects"])
 
 Db = Annotated[DbSession, Depends(get_session)]
 
@@ -2303,50 +2303,50 @@ def _not_found() -> HTTPException:
 
     Kept as one factory rather than four inline constructions so the
     message string stays in a single place: a 404 whose text differs from
-    its siblings is how "does this Meld exist?" leaks back in.
+    its siblings is how "does this Project exist?" leaks back in.
     """
-    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Meld not found")
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, response_model=MeldOut)
-async def create_meld(payload: MeldCreate, user: CurrentUser, db: Db):
-    meld = await service.create_meld(db, user.id, payload.title)
+@router.post("", status_code=status.HTTP_201_CREATED, response_model=ProjectOut)
+async def create_project(payload: ProjectCreate, user: CurrentUser, db: Db):
+    project = await service.create_project(db, user.id, payload.title)
     await db.commit()
-    return meld
+    return project
 
 
-@router.get("", response_model=list[MeldSummary])
-async def list_melds(user: CurrentUser, db: Db):
-    return await service.list_melds(db, user.id)
+@router.get("", response_model=list[ProjectSummary])
+async def list_projects(user: CurrentUser, db: Db):
+    return await service.list_projects(db, user.id)
 
 
-@router.get("/{meld_id}", response_model=MeldDetail)
-async def get_meld(meld_id: uuid.UUID, user: CurrentUser, db: Db):
-    meld = await service.get_meld(db, user.id, meld_id)
-    if meld is None:
+@router.get("/{project_id}", response_model=ProjectDetail)
+async def get_project(project_id: uuid.UUID, user: CurrentUser, db: Db):
+    project = await service.get_project(db, user.id, project_id)
+    if project is None:
         raise _not_found()
-    return meld
+    return project
 
 
-@router.patch("/{meld_id}", response_model=MeldOut)
-async def rename_meld(meld_id: uuid.UUID, payload: MeldRename, user: CurrentUser, db: Db):
-    meld = await service.rename_meld(db, user.id, meld_id, payload.title)
-    if meld is None:
-        raise _not_found()
-    await db.commit()
-    return meld
-
-
-@router.delete("/{meld_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_meld(meld_id: uuid.UUID, user: CurrentUser, db: Db) -> None:
-    if not await service.soft_delete_meld(db, user.id, meld_id):
+@router.patch("/{project_id}", response_model=ProjectOut)
+async def rename_project(project_id: uuid.UUID, payload: ProjectRename, user: CurrentUser, db: Db):
+    project = await service.rename_project(db, user.id, project_id, payload.title)
+    if project is None:
         raise _not_found()
     await db.commit()
+    return project
 
 
-@router.put("/{meld_id}/story", response_model=StoryOut)
-async def save_story(meld_id: uuid.UUID, payload: StorySave, user: CurrentUser, db: Db):
-    story = await service.save_story(db, user.id, meld_id, payload.text)
+@router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_project(project_id: uuid.UUID, user: CurrentUser, db: Db) -> None:
+    if not await service.soft_delete_project(db, user.id, project_id):
+        raise _not_found()
+    await db.commit()
+
+
+@router.put("/{project_id}/story", response_model=StoryOut)
+async def save_story(project_id: uuid.UUID, payload: StorySave, user: CurrentUser, db: Db):
+    story = await service.save_story(db, user.id, project_id, payload.text)
     if story is None:
         raise _not_found()
     await db.commit()
@@ -2355,29 +2355,29 @@ async def save_story(meld_id: uuid.UUID, payload: StorySave, user: CurrentUser, 
 
 - [ ] **Step 5: Register the router**
 
-In `services/backend/src/framemeld/api_main.py`, add:
+In `services/backend/src/jhalmo/api_main.py`, add:
 
 ```python
-from framemeld.melds.router import router as melds_router
+from jhalmo.projects.router import router as projects_router
 
-app.include_router(melds_router)
+app.include_router(projects_router)
 ```
 
 - [ ] **Step 6: Run the tests to verify they pass**
 
-Run: `conda run --no-capture-output -n framemeld pytest tests/test_melds_api.py -v`
+Run: `conda run --no-capture-output -n jhalmo pytest tests/test_projects_api.py -v`
 Expected: PASS, 16 tests
 
 - [ ] **Step 7: Run the full suite and the linter**
 
-Run: `conda run --no-capture-output -n framemeld pytest -v && conda run --no-capture-output -n framemeld ruff check src tests`
+Run: `conda run --no-capture-output -n jhalmo pytest -v && conda run --no-capture-output -n jhalmo ruff check src tests`
 Expected: all tests PASS, ruff reports no errors.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add services/backend/src/framemeld/melds services/backend/src/framemeld/api_main.py services/backend/tests/test_melds_api.py
-git commit -m "feat: add Meld CRUD and story autosave endpoints"
+git add services/backend/src/jhalmo/projects services/backend/src/jhalmo/api_main.py services/backend/tests/test_projects_api.py
+git commit -m "feat: add Project CRUD and story autosave endpoints"
 ```
 
 ---
@@ -2392,12 +2392,12 @@ git commit -m "feat: add Meld CRUD and story autosave endpoints"
 
 **Interfaces:**
 - Consumes: the HTTP API from Tasks 7 and 10
-- Produces: `apps/web/lib/api.ts` exporting types `User`, `MeldSummary`, `MeldDetail`, `Story`, and functions `signup`, `login`, `logout`, `me`, `listMelds`, `createMeld`, `getMeld`, `renameMeld`, `deleteMeld`, `saveStory`, plus the `ApiError` class.
+- Produces: `apps/web/lib/api.ts` exporting types `User`, `ProjectSummary`, `ProjectDetail`, `Story`, and functions `signup`, `login`, `logout`, `me`, `listProjects`, `createProject`, `getProject`, `renameProject`, `deleteProject`, `saveStory`, plus the `ApiError` class.
 
 - [ ] **Step 1: Scaffold the app**
 
 ```bash
-cd /f/FrameMeld/apps
+cd /f/Jhalmo/apps
 npx create-next-app@latest web --typescript --tailwind --app --eslint --no-src-dir --import-alias "@/*"
 ```
 
@@ -2428,7 +2428,7 @@ export class ApiError extends Error {
 
 export type User = { id: string; email: string };
 
-export type MeldSummary = {
+export type ProjectSummary = {
   id: string;
   title: string;
   stage: string;
@@ -2440,7 +2440,7 @@ export type MeldSummary = {
 
 export type Story = { text: string; input_hash: string; updated_at: string };
 
-export type MeldDetail = MeldSummary & { story: Story | null };
+export type ProjectDetail = ProjectSummary & { story: Story | null };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
@@ -2477,23 +2477,23 @@ export const logout = () => request<void>("/auth/logout", { method: "POST" });
 
 export const me = () => request<User>("/auth/me");
 
-export const listMelds = () => request<MeldSummary[]>("/melds");
+export const listProjects = () => request<ProjectSummary[]>("/projects");
 
-export const createMeld = (title?: string) =>
-  request<MeldSummary>("/melds", {
+export const createProject = (title?: string) =>
+  request<ProjectSummary>("/projects", {
     method: "POST",
     body: JSON.stringify(title ? { title } : {}),
   });
 
-export const getMeld = (id: string) => request<MeldDetail>(`/melds/${id}`);
+export const getProject = (id: string) => request<ProjectDetail>(`/projects/${id}`);
 
-export const renameMeld = (id: string, title: string) =>
-  request<MeldSummary>(`/melds/${id}`, { method: "PATCH", body: JSON.stringify({ title }) });
+export const renameProject = (id: string, title: string) =>
+  request<ProjectSummary>(`/projects/${id}`, { method: "PATCH", body: JSON.stringify({ title }) });
 
-export const deleteMeld = (id: string) => request<void>(`/melds/${id}`, { method: "DELETE" });
+export const deleteProject = (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" });
 
 export const saveStory = (id: string, text: string) =>
-  request<Story>(`/melds/${id}/story`, { method: "PUT", body: JSON.stringify({ text }) });
+  request<Story>(`/projects/${id}/story`, { method: "PUT", body: JSON.stringify({ text }) });
 ```
 
 - [ ] **Step 4: Make the root page route by auth state**
@@ -2512,7 +2512,7 @@ export default function Home() {
 
   useEffect(() => {
     me()
-      .then(() => router.replace("/melds"))
+      .then(() => router.replace("/projects"))
       .catch(() => router.replace("/login"));
   }, [router]);
 
@@ -2525,13 +2525,13 @@ export default function Home() {
 In one terminal:
 
 ```bash
-cd /f/FrameMeld/services/backend && conda run --no-capture-output -n framemeld uvicorn framemeld.api_main:app --reload --port 8000
+cd /f/Jhalmo/services/backend && conda run --no-capture-output -n jhalmo uvicorn jhalmo.api_main:app --reload --port 8000
 ```
 
 In another:
 
 ```bash
-cd /f/FrameMeld/apps/web && npm run dev
+cd /f/Jhalmo/apps/web && npm run dev
 ```
 
 Open `http://localhost:3000`. Expected: it redirects to `/login` (a 404 page for now — that page arrives in Task 12) rather than hanging or throwing a CORS error in the console.
@@ -2539,7 +2539,7 @@ Open `http://localhost:3000`. Expected: it redirects to `/login` (a 404 page for
 - [ ] **Step 6: Commit**
 
 ```bash
-cd /f/FrameMeld
+cd /f/Jhalmo
 git add apps/web
 git commit -m "feat: scaffold Next.js frontend with typed API client"
 ```
@@ -2573,14 +2573,14 @@ import { ApiError, login, signup } from "@/lib/api";
 
 const COPY = {
   login: {
-    heading: "Log in to FrameMeld",
+    heading: "Log in to Jhalmo",
     submit: "Log in",
     altText: "Need an account?",
     altLabel: "Sign up",
     altHref: "/signup",
   },
   signup: {
-    heading: "Create your FrameMeld account",
+    heading: "Create your Jhalmo account",
     submit: "Sign up",
     altText: "Already have an account?",
     altLabel: "Log in",
@@ -2606,7 +2606,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         await signup(email, password);
       }
       await login(email, password);
-      router.replace("/melds");
+      router.replace("/projects");
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setError("That email is already registered. Try logging in instead.");
@@ -2702,9 +2702,9 @@ export default function SignupPage() {
 
 With both services running, visit `http://localhost:3000/signup`. Check all four:
 
-1. Signing up with a valid email and an 8+ character password lands on `/melds`.
+1. Signing up with a valid email and an 8+ character password lands on `/projects`.
 2. Signing up with the same email again shows "That email is already registered."
-3. Logging out is not possible yet — clear the cookie in devtools, then log in at `/login` and confirm it lands on `/melds`.
+3. Logging out is not possible yet — clear the cookie in devtools, then log in at `/login` and confirm it lands on `/projects`.
 4. Logging in with a wrong password shows "Invalid email or password."
 
 - [ ] **Step 4: Commit**
@@ -2716,26 +2716,26 @@ git commit -m "feat: add login and signup pages"
 
 ---
 
-## Task 13: Melds dashboard
+## Task 13: Projects dashboard
 
 **Files:**
-- Create: `apps/web/app/melds/page.tsx`
-- Create: `apps/web/components/MeldCard.tsx`
+- Create: `apps/web/app/projects/page.tsx`
+- Create: `apps/web/components/ProjectCard.tsx`
 
 **Interfaces:**
-- Consumes: `listMelds`, `createMeld`, `renameMeld`, `deleteMeld`, `logout`, `me`, `MeldSummary`
-- Produces: `MeldCard` component with props `{ meld: MeldSummary; onRename: (id: string, title: string) => void; onDelete: (id: string) => void }`
+- Consumes: `listProjects`, `createProject`, `renameProject`, `deleteProject`, `logout`, `me`, `ProjectSummary`
+- Produces: `ProjectCard` component with props `{ project: ProjectSummary; onRename: (id: string, title: string) => void; onDelete: (id: string) => void }`
 
 - [ ] **Step 1: Write the card component**
 
-Create `apps/web/components/MeldCard.tsx`:
+Create `apps/web/components/ProjectCard.tsx`:
 
 ```tsx
 "use client";
 
 import { useState } from "react";
 import Link from "next/link";
-import type { MeldSummary } from "@/lib/api";
+import type { ProjectSummary } from "@/lib/api";
 
 const STAGE_LABELS: Record<string, string> = {
   story: "Story",
@@ -2745,24 +2745,24 @@ const STAGE_LABELS: Record<string, string> = {
   film: "Film",
 };
 
-export function MeldCard({
-  meld,
+export function ProjectCard({
+  project,
   onRename,
   onDelete,
 }: {
-  meld: MeldSummary;
+  project: ProjectSummary;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
-  const [draftTitle, setDraftTitle] = useState(meld.title);
+  const [draftTitle, setDraftTitle] = useState(project.title);
 
   function commitRename() {
     const trimmed = draftTitle.trim();
-    if (trimmed && trimmed !== meld.title) {
-      onRename(meld.id, trimmed);
+    if (trimmed && trimmed !== project.title) {
+      onRename(project.id, trimmed);
     } else {
-      setDraftTitle(meld.title);
+      setDraftTitle(project.title);
     }
     setEditing(false);
   }
@@ -2779,20 +2779,20 @@ export function MeldCard({
             onKeyDown={(e) => {
               if (e.key === "Enter") commitRename();
               if (e.key === "Escape") {
-                setDraftTitle(meld.title);
+                setDraftTitle(project.title);
                 setEditing(false);
               }
             }}
             className="rounded border border-neutral-300 px-2 py-1"
           />
         ) : (
-          <Link href={`/meld/${meld.id}`} className="block truncate font-medium hover:underline">
-            {meld.title}
+          <Link href={`/project/${project.id}`} className="block truncate font-medium hover:underline">
+            {project.title}
           </Link>
         )}
         <p className="mt-1 text-xs text-neutral-500">
-          {STAGE_LABELS[meld.stage] ?? meld.stage} · updated{" "}
-          {new Date(meld.updated_at).toLocaleDateString()}
+          {STAGE_LABELS[project.stage] ?? project.stage} · updated{" "}
+          {new Date(project.updated_at).toLocaleDateString()}
         </p>
       </div>
 
@@ -2800,7 +2800,7 @@ export function MeldCard({
         <button onClick={() => setEditing(true)} className="text-neutral-600 hover:underline">
           Rename
         </button>
-        <button onClick={() => onDelete(meld.id)} className="text-red-600 hover:underline">
+        <button onClick={() => onDelete(project.id)} className="text-red-600 hover:underline">
           Delete
         </button>
       </div>
@@ -2811,30 +2811,30 @@ export function MeldCard({
 
 - [ ] **Step 2: Write the dashboard page**
 
-Create `apps/web/app/melds/page.tsx`:
+Create `apps/web/app/projects/page.tsx`:
 
 ```tsx
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { MeldCard } from "@/components/MeldCard";
+import { ProjectCard } from "@/components/ProjectCard";
 import {
-  createMeld,
-  deleteMeld,
-  listMelds,
+  createProject,
+  deleteProject,
+  listProjects,
   logout,
-  renameMeld,
-  type MeldSummary,
+  renameProject,
+  type ProjectSummary,
 } from "@/lib/api";
 
-export default function MeldsPage() {
+export default function ProjectsPage() {
   const router = useRouter();
-  const [melds, setMelds] = useState<MeldSummary[] | null>(null);
+  const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      setMelds(await listMelds());
+      setProjects(await listProjects());
     } catch {
       router.replace("/login");
     }
@@ -2844,19 +2844,19 @@ export default function MeldsPage() {
     void refresh();
   }, [refresh]);
 
-  async function onNewMeld() {
-    const created = await createMeld();
-    router.push(`/meld/${created.id}`);
+  async function onNewProject() {
+    const created = await createProject();
+    router.push(`/project/${created.id}`);
   }
 
   async function onRename(id: string, title: string) {
-    await renameMeld(id, title);
+    await renameProject(id, title);
     await refresh();
   }
 
   async function onDelete(id: string) {
-    if (!confirm("Delete this Meld? You can't undo this from the app.")) return;
-    await deleteMeld(id);
+    if (!confirm("Delete this Project? You can't undo this from the app.")) return;
+    await deleteProject(id);
     await refresh();
   }
 
@@ -2868,13 +2868,13 @@ export default function MeldsPage() {
   return (
     <main className="mx-auto max-w-2xl p-8">
       <header className="mb-8 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">My Melds</h1>
+        <h1 className="text-2xl font-semibold">My Projects</h1>
         <div className="flex items-center gap-4">
           <button
-            onClick={onNewMeld}
+            onClick={onNewProject}
             className="rounded bg-neutral-900 px-4 py-2 text-sm text-white"
           >
-            New Meld
+            New Project
           </button>
           <button onClick={onLogout} className="text-sm text-neutral-600 hover:underline">
             Log out
@@ -2882,21 +2882,21 @@ export default function MeldsPage() {
         </div>
       </header>
 
-      {melds === null && <p className="text-sm text-neutral-500">Loading…</p>}
+      {projects === null && <p className="text-sm text-neutral-500">Loading…</p>}
 
-      {melds !== null && melds.length === 0 && (
+      {projects !== null && projects.length === 0 && (
         <div className="rounded border border-dashed border-neutral-300 p-12 text-center">
-          <p className="mb-4 text-neutral-600">You haven&apos;t started a Meld yet.</p>
-          <button onClick={onNewMeld} className="rounded bg-neutral-900 px-4 py-2 text-sm text-white">
+          <p className="mb-4 text-neutral-600">You haven&apos;t started a Project yet.</p>
+          <button onClick={onNewProject} className="rounded bg-neutral-900 px-4 py-2 text-sm text-white">
             Write your first story
           </button>
         </div>
       )}
 
-      {melds !== null && melds.length > 0 && (
+      {projects !== null && projects.length > 0 && (
         <ul className="flex flex-col gap-3">
-          {melds.map((meld) => (
-            <MeldCard key={meld.id} meld={meld} onRename={onRename} onDelete={onDelete} />
+          {projects.map((project) => (
+            <ProjectCard key={project.id} project={project} onRename={onRename} onDelete={onDelete} />
           ))}
         </ul>
       )}
@@ -2909,18 +2909,18 @@ export default function MeldsPage() {
 
 With both services running and logged in, check all six:
 
-1. `/melds` shows the empty state for a fresh account.
-2. "New Meld" creates one and navigates to `/meld/{id}` (a 404 until Task 14).
-3. Going back to `/melds` shows the new Meld with stage "Story".
+1. `/projects` shows the empty state for a fresh account.
+2. "New Project" creates one and navigates to `/project/{id}` (a 404 until Task 14).
+3. Going back to `/projects` shows the new Project with stage "Story".
 4. Rename works via Enter, and Escape cancels it.
-5. Delete asks for confirmation and removes the Meld from the list.
-6. "Log out" returns to `/login`, and visiting `/melds` afterwards redirects to `/login`.
+5. Delete asks for confirmation and removes the Project from the list.
+6. "Log out" returns to `/login`, and visiting `/projects` afterwards redirects to `/login`.
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git add apps/web/app/melds apps/web/components/MeldCard.tsx
-git commit -m "feat: add Melds dashboard with create, rename, and delete"
+git add apps/web/app/projects apps/web/components/ProjectCard.tsx
+git commit -m "feat: add Projects dashboard with create, rename, and delete"
 ```
 
 ---
@@ -2929,10 +2929,10 @@ git commit -m "feat: add Melds dashboard with create, rename, and delete"
 
 **Files:**
 - Create: `apps/web/lib/useAutosave.ts`
-- Create: `apps/web/app/meld/[id]/page.tsx`
+- Create: `apps/web/app/project/[id]/page.tsx`
 
 **Interfaces:**
-- Consumes: `getMeld`, `saveStory`, `MeldDetail`
+- Consumes: `getProject`, `saveStory`, `ProjectDetail`
 - Produces: `useAutosave<T>({ value, onSave, delayMs })` returning `{ status: "idle" | "unsaved" | "saving" | "saved" | "error" }`
 
 **This task delivers the M1 acceptance criterion.** The 800 ms debounce is a global constraint from spec §4.4.
@@ -3010,7 +3010,7 @@ export function useAutosave<T>({
 
 - [ ] **Step 2: Write the editor page**
 
-Create `apps/web/app/meld/[id]/page.tsx`:
+Create `apps/web/app/project/[id]/page.tsx`:
 
 ```tsx
 "use client";
@@ -3018,7 +3018,7 @@ Create `apps/web/app/meld/[id]/page.tsx`:
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getMeld, saveStory, type MeldDetail } from "@/lib/api";
+import { getProject, saveStory, type ProjectDetail } from "@/lib/api";
 import { useAutosave, type SaveStatus } from "@/lib/useAutosave";
 
 const STATUS_TEXT: Record<SaveStatus, string> = {
@@ -3029,22 +3029,22 @@ const STATUS_TEXT: Record<SaveStatus, string> = {
   error: "Couldn't save — check your connection",
 };
 
-export default function MeldEditorPage({ params }: { params: Promise<{ id: string }> }) {
+export default function ProjectEditorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
 
-  const [meld, setMeld] = useState<MeldDetail | null>(null);
+  const [project, setProject] = useState<ProjectDetail | null>(null);
   const [text, setText] = useState("");
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    getMeld(id)
+    getProject(id)
       .then((detail) => {
-        setMeld(detail);
+        setProject(detail);
         setText(detail.story?.text ?? "");
         setLoaded(true);
       })
-      .catch(() => router.replace("/melds"));
+      .catch(() => router.replace("/projects"));
   }, [id, router]);
 
   const onSave = useCallback(
@@ -3056,7 +3056,7 @@ export default function MeldEditorPage({ params }: { params: Promise<{ id: strin
 
   const { status } = useAutosave({ value: text, onSave, delayMs: 800 });
 
-  if (!loaded || meld === null) {
+  if (!loaded || project === null) {
     return <main className="p-8 text-sm text-neutral-500">Loading…</main>;
   }
 
@@ -3066,10 +3066,10 @@ export default function MeldEditorPage({ params }: { params: Promise<{ id: strin
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col p-8">
       <header className="mb-6 flex items-baseline justify-between">
         <div>
-          <Link href="/melds" className="text-sm text-neutral-500 hover:underline">
-            ← My Melds
+          <Link href="/projects" className="text-sm text-neutral-500 hover:underline">
+            ← My Projects
           </Link>
-          <h1 className="mt-1 text-2xl font-semibold">{meld.title}</h1>
+          <h1 className="mt-1 text-2xl font-semibold">{project.title}</h1>
         </div>
         <span
           className={`text-sm ${status === "error" ? "text-red-600" : "text-neutral-500"}`}
@@ -3102,9 +3102,9 @@ export default function MeldEditorPage({ params }: { params: Promise<{ id: strin
 
 With both services running:
 
-1. Open a Meld, type a sentence. Within a second the indicator goes `Unsaved changes` → `Saving…` → `Saved`.
+1. Open a Project, type a sentence. Within a second the indicator goes `Unsaved changes` → `Saving…` → `Saved`.
 2. Type continuously for five seconds. The indicator stays on `Unsaved changes` and only saves ~800 ms after you stop — confirming the debounce, not a save per keystroke.
-3. Open the Network tab and type a 20-character sentence in one burst. Expected: **one** `PUT /melds/{id}/story` request, not 20.
+3. Open the Network tab and type a 20-character sentence in one burst. Expected: **one** `PUT /projects/{id}/story` request, not 20.
 4. Reload the page. The text is still there.
 5. Stop the backend (`Ctrl-C`), type more. The indicator shows the red error message.
 6. Restart the backend, type one more character. It recovers to `Saved`.
@@ -3115,22 +3115,22 @@ This is the milestone's definition of done, so run it as a single clean pass:
 
 1. Open a private/incognito window at `http://localhost:3000`.
 2. Sign up with a fresh email.
-3. Click "New Meld", rename it to "The Lighthouse".
+3. Click "New Project", rename it to "The Lighthouse".
 4. Type two paragraphs. Wait for "Saved".
 5. **Close the browser window entirely.**
 6. Open a new window at `http://localhost:3000`. You are still logged in (the session cookie has a 30-day TTL).
-7. `/melds` lists "The Lighthouse". Open it. Both paragraphs are intact.
+7. `/projects` lists "The Lighthouse". Open it. Both paragraphs are intact.
 
 - [ ] **Step 5: Run the full backend suite one more time**
 
-Run: `cd /f/FrameMeld/services/backend && conda run --no-capture-output -n framemeld pytest -v && conda run --no-capture-output -n framemeld ruff check src tests`
+Run: `cd /f/Jhalmo/services/backend && conda run --no-capture-output -n jhalmo pytest -v && conda run --no-capture-output -n jhalmo ruff check src tests`
 Expected: all tests PASS, ruff clean.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-cd /f/FrameMeld
-git add apps/web/lib/useAutosave.ts apps/web/app/meld
+cd /f/Jhalmo
+git add apps/web/lib/useAutosave.ts apps/web/app/project
 git commit -m "feat: add story editor with debounced autosave"
 ```
 
@@ -3151,16 +3151,16 @@ Replace `README.md` with the following. (The outer fence here is four
 backticks because the content itself contains fenced blocks.)
 
 ````markdown
-# FrameMeld
+# Jhalmo
 
 Turn a written story into a short AI-generated film.
 
-- **Design spec:** [docs/superpowers/specs/2026-09-09-framemeld-design.md](docs/superpowers/specs/2026-09-09-framemeld-design.md)
+- **Design spec:** [docs/superpowers/specs/2026-09-09-jhalmo-design.md](docs/superpowers/specs/2026-09-09-jhalmo-design.md)
 - **Plans:** [docs/superpowers/plans/](docs/superpowers/plans/)
 
 ## Status
 
-**M1 (Foundation) complete.** A user can sign up, create a Meld, write a story,
+**M1 (Foundation) complete.** A user can sign up, create a Project, write a story,
 and find it intact on return. No AI calls yet — those start in M2.
 
 ## Layout
@@ -3179,13 +3179,13 @@ Requires Docker, conda (miniconda is fine), and Node 20+.
 ```bash
 cp .env.example .env
 docker compose up -d
-docker compose exec postgres createdb -U framemeld framemeld_test  # once
+docker compose exec postgres createdb -U jhalmo jhalmo_test  # once
 
 cd services/backend
-conda env create -f environment.yml   # once; creates the `framemeld` env
-conda run --no-capture-output -n framemeld pip install -e ".[dev]"
-conda run --no-capture-output -n framemeld alembic upgrade head
-conda run --no-capture-output -n framemeld uvicorn framemeld.api_main:app --reload --port 8000
+conda env create -f environment.yml   # once; creates the `jhalmo` env
+conda run --no-capture-output -n jhalmo pip install -e ".[dev]"
+conda run --no-capture-output -n jhalmo alembic upgrade head
+conda run --no-capture-output -n jhalmo uvicorn jhalmo.api_main:app --reload --port 8000
 
 # in a second terminal
 cd apps/web && npm install && npm run dev
@@ -3196,14 +3196,14 @@ Then open <http://localhost:3000>. API docs are at <http://localhost:8000/docs>.
 ## Tests
 
 ```bash
-cd services/backend && conda run --no-capture-output -n framemeld pytest -v && conda run --no-capture-output -n framemeld ruff check src tests
+cd services/backend && conda run --no-capture-output -n jhalmo pytest -v && conda run --no-capture-output -n jhalmo ruff check src tests
 ```
 ````
 
 - [ ] **Step 2: Confirm a clean checkout works**
 
 ```bash
-cd /f/FrameMeld
+cd /f/Jhalmo
 git status
 ```
 
@@ -3222,12 +3222,12 @@ git commit -m "docs: document M1 setup and status"
 
 From spec §9. All must hold before M2 begins.
 
-- [ ] A user signs up, creates a Meld, types a story, closes the tab, and finds the text intact on return.
-- [ ] `conda run --no-capture-output -n framemeld pytest` passes — 71 tests: health 1, hashing 9, passwords 5, user models 3, sessions 8, auth API 12, meld models 4, meld service 13, meld API 16.
-- [ ] `conda run --no-capture-output -n framemeld ruff check src tests` is clean.
-- [ ] A logged-out request to any `/melds` endpoint returns 401.
-- [ ] A request for another user's Meld returns **404**, not 403.
-- [ ] Deleting a Meld sets `deleted_at` and leaves the row in the table.
+- [ ] A user signs up, creates a Project, types a story, closes the tab, and finds the text intact on return.
+- [ ] `conda run --no-capture-output -n jhalmo pytest` passes — 71 tests: health 1, hashing 9, passwords 5, user models 3, sessions 8, auth API 12, project models 4, project service 13, project API 16.
+- [ ] `conda run --no-capture-output -n jhalmo ruff check src tests` is clean.
+- [ ] A logged-out request to any `/projects` endpoint returns 401.
+- [ ] A request for another user's Project returns **404**, not 403.
+- [ ] Deleting a Project sets `deleted_at` and leaves the row in the table.
 - [ ] Typing a burst of characters produces **one** save request, not one per keystroke.
 - [ ] `stories.input_hash` changes when the text changes and is stable when it does not.
 

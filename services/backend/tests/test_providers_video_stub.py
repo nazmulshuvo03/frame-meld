@@ -1,10 +1,10 @@
 import pytest
 
-from framemeld.config import settings
-from framemeld.providers.base import ProviderRefusedError
-from framemeld.providers.images.stub import solid_png
-from framemeld.providers.video.registry import get_video_provider
-from framemeld.providers.video.stub import StubVideoProvider
+from jhalmo.config import settings
+from jhalmo.providers.base import ProviderRefusedError
+from jhalmo.providers.images.stub import solid_png
+from jhalmo.providers.video.registry import get_video_provider
+from jhalmo.providers.video.stub import StubVideoProvider
 
 STILL = solid_png(8, 8, (12, 34, 56))
 
@@ -84,7 +84,7 @@ def test_the_veo_name_resolves_to_the_veo_adapter(monkeypatch):
     """The other half of the registry's contract. M6-D9 kept the branch
     shape so that adding Veo would be a two-line change; this pins that the
     two lines actually connect."""
-    from framemeld.providers.video.gemini import VeoVideoProvider
+    from jhalmo.providers.video.gemini import VeoVideoProvider
 
     monkeypatch.setattr(settings, "video_provider", "veo")
     monkeypatch.setattr(settings, "gemini_api_key", "test-key")

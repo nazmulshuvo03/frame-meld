@@ -1,7 +1,7 @@
 import pytest
 
-from framemeld.storage.base import safe_key
-from framemeld.storage.local import LocalDiskStorage
+from jhalmo.storage.base import safe_key
+from jhalmo.storage.local import LocalDiskStorage
 
 
 def test_a_well_formed_key_is_accepted():
