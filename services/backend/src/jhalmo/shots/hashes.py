@@ -216,73 +216,56 @@ def audio_clip_input_hash(shot_speech_hash: str, kind: AudioKind) -> str:
 
 
 #: Bump when the clip request changes shape in a way that would animate the
-#: same still differently. Every existing clip correctly goes stale, at 80
-#: credits each -- so bump it very deliberately.
-CLIP_PROMPT_VERSION = 1
+#: same inputs differently. Every existing clip correctly goes stale, at
+#: real money each -- so bump it very deliberately.
+#:
+#: 2 (M7): a clip is the cast performing the shot. The prompt carries the
+#: scene, the action and the quoted line; the request adds the sheets of
+#: everyone in the shot and the speaker's recorded line.
+CLIP_PROMPT_VERSION = 2
 
 CLIP_PARAMS: dict[str, object] = {
     "prompt_version": CLIP_PROMPT_VERSION,
 }
 
 
-def motion_hash_for_shot(shot: Shot) -> str:
-    """The part of a shot a clip is actually animated from (M6-D1).
+def clip_prompt_hash(prompt: str, duration_sec: object) -> str:
+    """The text the model reads and the length it is asked for.
 
-    `motion_prompt` and `duration_sec` -- exactly what spec section 3.3's
-    `animate(image_url, motion_prompt, duration_sec, params)` takes besides
-    the picture. The fourth narrow projection of a shot, and the one that
-    finally gives `motion_prompt` a hash to belong to: M5-D5 kept it out of
-    the Preview render's key because the Preview never reads it, and the
-    same rule puts it in here, because the clip is what it was written for.
-
-    Disjoint from visual_hash_for_shot and speech_hash_for_shot, so
-    rewriting a line re-records nothing visual and rewording an image prompt
-    re-animates nothing -- but note that `duration_sec` is shared with the
-    render's hash, because a clip's length and a film's timeline are the
-    same fact.
+    The prompt itself rather than the shot fields it is built from: it is
+    exactly what is sent, so any change to how it is assembled -- or to the
+    speaker's name inside it -- re-animates. `duration_sec` through str(),
+    the same treatment the script's own hash gives it.
     """
     return canonical_hash(
-        {
-            "kind": "shot_motion",
-            "motion_prompt": shot.motion_prompt,
-            # Through str() because a Decimal is not JSON-native and
-            # canonical_hash refuses one -- the same treatment the script's
-            # own hash gives it, so the two agree on what 4.00 is.
-            "duration_sec": str(shot.duration_sec),
-        }
+        {"kind": "clip_prompt", "prompt": prompt, "duration_sec": str(duration_sec)}
     )
 
 
-def clip_source_hash(shot: Shot, still_content_hash: str | None) -> str:
-    """The second parent of a clip: the still's bytes, or, with no still, the
-    part of the shot a still would have been drawn from.
+def shot_clip_input_hash(
+    prompt_hash: str,
+    ref_content_hashes: list[str],
+    first_frame_hash: str | None,
+    audio_content_hash: str | None,
+) -> str:
+    """What would produce this clip right now (spec 14.2).
 
-    A clip made from the script alone is the one place a clip has no picture
-    to key on, and keying it on the shot's visual hash is the same rule seen
-    from the other side -- the model was handed the sentence, so rewording
-    the sentence must re-animate it. The two forms hash different `kind`s, so
-    adding a still later correctly reads as a different source.
-    """
-    return still_content_hash if still_content_hash is not None else visual_hash_for_shot(shot)
+    Every input the model is handed, and nothing else: the prompt, the
+    sheets in the order sent, the still's bytes and the recorded line's
+    bytes. Leave one out and redrawing a sheet or re-recording a line would
+    keep an old clip "fresh" -- and the Final would ship the wrong face or
+    the wrong voice (M7 Review Focus 2).
 
-
-def shot_clip_input_hash(shot_motion_hash: str, source_content_hash: str) -> str:
-    """What would produce this clip right now.
-
-    Two parents, and the second one is the *still's bytes* rather than the
-    shot's visual hash: spec section 4.1's graph is `shot_image ->
-    shot_clip`, and it matters. Redrawing a still must re-animate it;
-    rewording an image prompt without redrawing must not, because the model
-    is handed the picture, not the sentence that produced it.
-
-    Reads the *video* provider settings. Fifth independent invalidation
-    domain: switching image, speech or music models re-animates nothing.
+    Reads the *video* provider settings: switching image, speech or music
+    models re-animates nothing.
     """
     return canonical_hash(
         {
             "kind": "shot_clip",
-            "shot_motion_hash": shot_motion_hash,
-            "source_content_hash": source_content_hash,
+            "prompt_hash": prompt_hash,
+            "ref_content_hashes": ref_content_hashes,
+            "first_frame_hash": first_frame_hash,
+            "audio_content_hash": audio_content_hash,
             "provider": settings.video_provider,
             "model": settings.video_model,
             "params": CLIP_PARAMS,

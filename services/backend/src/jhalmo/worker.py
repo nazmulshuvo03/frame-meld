@@ -563,27 +563,27 @@ async def map_shot_characters(ctx: dict[str, Any], job_id: str) -> str:
     return outcome.state.value
 
 
-async def _load_refs(db: DbSession, still: ShotImage) -> tuple[list[bytes], list[str]]:
-    """The reference sheets this still was queued to use, as bytes, plus who
-    each one is.
+async def _load_refs(db: DbSession, ref_ids: list[uuid.UUID]) -> tuple[list[bytes], list[str]]:
+    """The reference sheets a still or clip was queued to use, as bytes, plus
+    who each one is.
 
     Read from storage on every call, with no cache (M4-D10). A shot with
     four characters is four reads; M3's roadmap flagged a cache here as
     worth measuring before building, and it has not been measured.
 
-    Order is `ref_character_image_ids`, exactly as the service recorded it,
+    Order is the recorded `ref_ids`, exactly as the service wrote them,
     because still_prompt names the references in the order they are
     attached. Sorting or regrouping them here would silently relabel every
     face.
     """
-    if not still.ref_character_image_ids:
+    if not ref_ids:
         return [], []
 
     rows = (
         await db.execute(
             select(CharacterImage, Character)
             .join(Character, CharacterImage.character_id == Character.id)
-            .where(CharacterImage.id.in_(still.ref_character_image_ids))
+            .where(CharacterImage.id.in_(ref_ids))
         )
     ).all()
     by_id = {image.id: (image, character) for image, character in rows}
@@ -591,7 +591,7 @@ async def _load_refs(db: DbSession, still: ShotImage) -> tuple[list[bytes], list
     storage = get_storage()
     data: list[bytes] = []
     names: list[str] = []
-    for ref_id in still.ref_character_image_ids:
+    for ref_id in ref_ids:
         found = by_id.get(ref_id)
         if found is None:
             # A sheet that existed when the job was queued and does not now.
@@ -639,7 +639,7 @@ async def run_generate_shot_image(db: DbSession, job_id: uuid.UUID) -> JobOutcom
 
     provider = get_image_provider()
     try:
-        refs, names = await _load_refs(db, still)
+        refs, names = await _load_refs(db, still.ref_character_image_ids)
         result = await provider.generate(
             prompt=still_prompt(shot, names), refs=refs, params=STILL_PARAMS
         )
@@ -1075,45 +1075,57 @@ async def run_generate_shot_clip(db: DbSession, job_id: uuid.UUID) -> JobOutcome
     project = (
         await db.execute(select(Project).where(Project.id == job.project_id))
     ).scalar_one_or_none()
-    # No source image is a clip made from the script alone -- but only if the
-    # request said so by writing the frame into `scene_prompt`. A still that
-    # was deleted while this sat in the queue also leaves source_image_id
-    # null (ON DELETE SET NULL), and animating *that* from nothing would
-    # charge for a video of no particular frame.
-    scene_prompt = "" if clip is None else str(clip.params.get("scene_prompt", ""))
-    if clip is None or project is None or (still is None and not scene_prompt):
+    # A clip queued with a first frame whose still has since been deleted
+    # (source_image_id is ON DELETE SET NULL) is not animated from nothing:
+    # that would charge for a different clip than the one that was priced.
+    first_frame_id = None if clip is None else clip.params.get("first_frame_image_id")
+    if clip is None or project is None or (first_frame_id and still is None):
         await mark_failed(db, job, "This shot no longer exists.")
         await _close_hold(db, job, succeeded=False)
         return JobOutcome(JobState.FAILED, retryable=False)
 
     provider = get_video_provider()
-    try:
-        image: bytes | None = None
-        if still is not None:
-            asset = (
-                None
-                if still.asset_id is None
-                else (
-                    await db.execute(select(Asset).where(Asset.id == still.asset_id))
-                ).scalar_one_or_none()
-            )
-            if asset is None:
-                raise ProviderResponseError("The still this clip is made from has gone. Try again.")
-            try:
-                image = await get_storage().get(key=asset.storage_key)
-            except FileNotFoundError as exc:
-                raise ProviderResponseError(
-                    "The still this clip is made from could not be read. Try again."
-                ) from exc
+    storage = get_storage()
 
-        motion = str(clip.params.get("motion_prompt", ""))
+    async def _asset_bytes(asset_id: uuid.UUID | None, what: str) -> bytes:
+        asset = (
+            None
+            if asset_id is None
+            else (await db.execute(select(Asset).where(Asset.id == asset_id))).scalar_one_or_none()
+        )
+        if asset is None:
+            raise ProviderResponseError(f"The {what} this clip is made from has gone. Try again.")
+        try:
+            return await storage.get(key=asset.storage_key)
+        except FileNotFoundError as exc:
+            raise ProviderResponseError(
+                f"The {what} this clip is made from could not be read. Try again."
+            ) from exc
+
+    try:
+        # Everything from the row, never from the shot: what the hold was
+        # priced against (M4/M6 rule).
+        image = None if still is None else await _asset_bytes(still.asset_id, "still")
+        refs, _names = await _load_refs(
+            db, [uuid.UUID(ref) for ref in clip.params.get("ref_character_image_ids", [])]
+        )
+        audio_clip_id = clip.params.get("audio_clip_id")
+        line = (
+            None
+            if not audio_clip_id
+            else (
+                await db.execute(select(AudioClip).where(AudioClip.id == uuid.UUID(audio_clip_id)))
+            ).scalar_one_or_none()
+        )
+        if audio_clip_id and line is None:
+            raise ProviderResponseError("The line this clip is made from has gone. Try again.")
+        audio = None if line is None else await _asset_bytes(line.asset_id, "recorded line")
+
         result = await provider.animate(
-            # From the row, like the image: what the hold was priced against.
-            # With no image the frame has to travel in the prompt.
-            prompt=motion if image is not None else f"{scene_prompt}\n\n{motion}".strip(),
-            refs=[],
+            prompt=str(clip.params.get("prompt", "")),
+            refs=refs,
             first_frame=image,
-            audio=None,
+            audio=audio,
             duration_sec=float(clip.duration_sec or 0),
             params=clip.params,
         )
@@ -1147,7 +1159,13 @@ async def run_generate_shot_clip(db: DbSession, job_id: uuid.UUID) -> JobOutcome
     clip.state = ArtifactState.FRESH
     clip.provider = result.provider
     clip.model = result.model
-    clip.params = {**clip.params, **CLIP_PARAMS}
+    # Whether the clip's own soundtrack speaks the line, so the Final lays
+    # exactly one voice (Review Focus 3).
+    clip.params = {
+        **clip.params,
+        **CLIP_PARAMS,
+        "has_speech": bool(audio_clip_id) and provider.audio_mode in ("driven", "native"),
+    }
     clip.credits_spent = job.credits_held
     clip.updated_at = datetime.now(UTC)
 

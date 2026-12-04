@@ -75,6 +75,7 @@ async def test_a_clip_can_be_made_from_the_script_alone(logged_in, db, monkeypat
 
     class _Recording:
         name, model = "fake", "fake"
+        audio_mode, max_refs = "driven", 9
 
         async def animate(self, *, prompt, refs, first_frame, audio, duration_sec, params):
             seen.update(image=first_frame, prompt=prompt)
@@ -179,6 +180,7 @@ async def test_a_refused_clip_refunds_all_eighty_credits(logged_in, db, monkeypa
 
     class _Refusing:
         name, model = "fake", "fake"
+        audio_mode, max_refs = "driven", 9
 
         async def animate(self, *, prompt, refs, first_frame, audio, duration_sec, params):
             raise ProviderRefusedError("No.")
@@ -209,6 +211,7 @@ async def test_the_worker_reads_the_clip_row_not_the_live_shot(logged_in, db, mo
 
     class _Recording:
         name, model = "fake", "fake"
+        audio_mode, max_refs = "driven", 9
 
         async def animate(self, *, prompt, refs, first_frame, audio, duration_sec, params):
             seen.append(prompt)
@@ -226,7 +229,8 @@ async def test_the_worker_reads_the_clip_row_not_the_live_shot(logged_in, db, mo
     monkeypatch.setattr("jhalmo.worker.get_video_provider", lambda: _Recording())
     await run_generate_shot_clip(db, uuid.UUID(started.json()["id"]))
 
-    assert seen == [shot["motion_prompt"]]
+    assert len(seen) == 1
+    assert shot["motion_prompt"] in seen[0]
     assert "whip pan" not in seen[0]
 
 
@@ -258,10 +262,10 @@ async def test_redrawing_the_still_marks_its_clip_stale(logged_in, db, monkeypat
     assert clip.asset_id is not None
 
 
-async def test_rewording_an_image_prompt_without_redrawing_leaves_the_clip_fresh(logged_in, db):
-    """The other half of M6-D1. The clip keys on the still's *bytes*, not on
-    the sentence that produced them, so an edit nobody has paid to act on
-    must not invalidate 80 credits of video."""
+async def test_rewording_an_image_prompt_marks_the_clip_stale(logged_in, db):
+    """Reverses M6-D1 in M7: a performed clip is generated from the sheets
+    and the scene *as words* (spec 14.2), so the model reads the image prompt
+    even when a still exists, and rewording it changes what would be made."""
     project_id = await drawn(logged_in, db)
     shot = (await logged_in.get(f"/projects/{project_id}/shots")).json()["shots"][0]
     started = await logged_in.post(f"/projects/{project_id}/shots/{shot['id']}/clip")
@@ -274,7 +278,7 @@ async def test_rewording_an_image_prompt_without_redrawing_leaves_the_clip_fresh
     await db.commit()
 
     await recompute_staleness(db, uuid.UUID(project_id))
-    assert (await db.execute(select(ShotClip))).scalar_one().state is ArtifactState.FRESH
+    assert (await db.execute(select(ShotClip))).scalar_one().state is ArtifactState.STALE
 
 
 async def test_rewriting_the_motion_prompt_marks_the_clip_stale(logged_in, db):

@@ -10,7 +10,7 @@ from jhalmo.cast.hashes import (
     characters_input_hash,
     visual_hash_for_character,
 )
-from jhalmo.models.cast import Character, CharacterImage
+from jhalmo.models.cast import Character, CharacterImage, CharacterImageKind
 from jhalmo.models.project import Project, Story
 from jhalmo.models.render import Render
 from jhalmo.models.script import ArtifactState, Scene, Shot
@@ -30,11 +30,9 @@ from jhalmo.render.hashes import (
     render_input_hash,
 )
 from jhalmo.script.hashes import script_input_hash
+from jhalmo.shots.clips import plan_clip
 from jhalmo.shots.hashes import (
     audio_clip_input_hash,
-    clip_source_hash,
-    motion_hash_for_shot,
-    shot_clip_input_hash,
     shot_image_input_hash,
     speech_hash_for_shot,
     visual_hash_for_shot,
@@ -203,11 +201,10 @@ async def recompute_staleness(db: DbSession, project_id: uuid.UUID) -> Staleness
             now,
         )
 
-    # Clips key on the bytes of the still they were animated from (M6-D1),
-    # not on the shot's visual hash: the model is handed the picture, so
-    # rewording an image prompt without redrawing must not re-animate
-    # anything, and redrawing must.
-    still_content = {still.shot_id: still.content_hash for still in stills}
+    # A performed clip keys on every input it was made from (spec 14.2):
+    # its prompt, the sheets of everyone in the shot, the still and the
+    # recorded line. plan_clip is the one definition, shared with
+    # request_clip, so what was charged for and what is judged stale agree.
     videos = list(
         (
             await db.execute(
@@ -218,19 +215,47 @@ async def recompute_staleness(db: DbSession, project_id: uuid.UUID) -> Staleness
             )
         ).scalars()
     )
-    for video in videos:
-        shot = shots_by_id.get(video.shot_id)
-        if shot is None:
-            continue
-        # A clip with no source image was made from the script alone and
-        # keys on the shot's own visual hash; one with a source keys on that
-        # still's bytes, and a still that has gone reads as stale ("").
-        source = None if video.source_image_id is None else still_content.get(video.shot_id, "")
-        changed += _reconcile(
-            video,
-            shot_clip_input_hash(motion_hash_for_shot(shot), clip_source_hash(shot, source)),
-            now,
-        )
+    if videos:
+        cast_by_shot: dict[uuid.UUID, list[Character]] = {}
+        for shot_id, character_id in (
+            await db.execute(
+                select(ShotCharacter.shot_id, ShotCharacter.character_id).where(
+                    ShotCharacter.shot_id.in_(list(shots_by_id))
+                )
+            )
+        ).all():
+            if character_id in by_id:
+                cast_by_shot.setdefault(shot_id, []).append(by_id[character_id])
+        sheets = {
+            image.character_id: image
+            for image in images
+            if image.kind is CharacterImageKind.SHEET and image.asset_id is not None
+        }
+        still_by_shot = {still.shot_id: still for still in stills}
+        lines = {
+            line.owner_id: line
+            for line in (
+                await db.execute(
+                    select(AudioClip).where(
+                        AudioClip.owner_type == AudioOwnerType.SHOT,
+                        AudioClip.owner_id.in_(list(shots_by_id)),
+                    )
+                )
+            ).scalars()
+        }
+        for video in videos:
+            shot = shots_by_id.get(video.shot_id)
+            if shot is None:
+                continue
+            plan = plan_clip(
+                shot,
+                cast=sorted(cast_by_shot.get(shot.id, []), key=lambda c: c.order_index),
+                speaker=by_id.get(shot.speaker_character_id),
+                sheets=sheets,
+                still=still_by_shot.get(shot.id),
+                line=lines.get(shot.id),
+            )
+            changed += _reconcile(video, plan.input_hash, now)
 
     clips = list(
         (

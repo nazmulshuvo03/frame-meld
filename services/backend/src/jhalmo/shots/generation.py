@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 
 from jhalmo.models.cast import Character
 from jhalmo.models.project import Project, ProjectStage
-from jhalmo.models.script import MAX_SHOTS, CameraAngle, Scene, Shot
+from jhalmo.models.script import MAX_SHOTS, CameraAngle, DialogueKind, Scene, Shot
 from jhalmo.models.shots import ShotCharacter
 from jhalmo.providers.base import ProviderResponseError
 from jhalmo.script.hashes import content_hash_for_shot
@@ -246,6 +246,19 @@ def clip_scene_prompt(shot: Shot) -> str:
         lines.append(framing)
     lines.append(shot.image_prompt.strip())
     return "\n".join(lines)
+
+
+def clip_prompt(shot: Shot, speaker_name: str | None) -> str:
+    """Everything a performed clip is told in words (spec 14.2): the frame,
+    the action and performance, and, for on-screen dialogue, who says what.
+
+    The scene is sent even with a still: a reference-to-video model starts
+    from the sheets, not from a picture, and needs the frame described.
+    """
+    parts = [clip_scene_prompt(shot), shot.motion_prompt.strip()]
+    if shot.dialogue_kind is DialogueKind.ON_SCREEN and shot.speech_text.strip():
+        parts.append(f'{speaker_name or "The character"} says: "{shot.speech_text.strip()}"')
+    return "\n\n".join(part for part in parts if part)
 
 
 async def shots_in_film_order(db: DbSession, project_id: uuid.UUID) -> list[Shot]:

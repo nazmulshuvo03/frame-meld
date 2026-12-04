@@ -166,6 +166,9 @@ async def generate_clip(
 ):
     try:
         dispatch = await service.request_clip(db, user.id, project_id, shot_id)
+    except (service.MissingSheets, service.MissingLine) as exc:
+        # 409: the request is fine, the shot is not ready for it yet.
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.reason) from None
     except Blocked as exc:
         raise await _blocked(db, exc) from None
     except InsufficientCredits as exc:

@@ -22,17 +22,15 @@ from jhalmo.models.shots import (
 from jhalmo.moderation.service import Blocked, check_and_record
 from jhalmo.projects.service import get_project
 from jhalmo.providers.speech.voices import DEFAULT_VOICE_ID
-from jhalmo.shots.generation import clip_scene_prompt, shots_in_film_order
+from jhalmo.shots.clips import ClipPlan, plan_clip
+from jhalmo.shots.generation import shots_in_film_order
 from jhalmo.shots.hashes import (
     CLIP_PARAMS,
     audio_clip_input_hash,
     cast_hash,
     casting_hash_for_character,
     casting_hash_for_shot,
-    clip_source_hash,
-    motion_hash_for_shot,
     shot_characters_input_hash,
-    shot_clip_input_hash,
     shot_image_input_hash,
     speech_hash_for_shot,
     visual_hash_for_shot,
@@ -63,9 +61,20 @@ class MissingSheets(Exception):
         joined = ", ".join(names)
         super().__init__(joined)
         self.reason = (
-            f"Draw a character sheet for {joined} first — a still is drawn from the sheets, "
-            "so a character without one would come out looking like somebody else."
+            f"Draw a character sheet for {joined} first — stills and clips are made from "
+            "the sheets, so a character without one would come out looking like somebody else."
         )
+
+
+class MissingLine(Exception):
+    """A performed clip was asked for before its on-screen line was recorded
+    (M7). The model lip-syncs to the recording, or voices the line itself
+    from it, so there is nothing to animate the speaker to yet."""
+
+    def __init__(self, shot_id: uuid.UUID) -> None:
+        super().__init__(str(shot_id))
+        self.shot_id = shot_id
+        self.reason = "Record this line first: the clip is lip-synced to it."
 
 
 class NothingToSay(Exception):
@@ -454,20 +463,49 @@ async def request_speech(
     return dispatch
 
 
+async def clip_plan_for(db: DbSession, project_id: uuid.UUID, shot: Shot) -> ClipPlan:
+    """Gather what plan_clip needs for one shot, from the current rows."""
+    cast = (await _characters_by_shot(db, project_id)).get(shot.id, [])
+    speaker = (
+        None
+        if shot.speaker_character_id is None
+        else (
+            await db.execute(select(Character).where(Character.id == shot.speaker_character_id))
+        ).scalar_one_or_none()
+    )
+    still = (
+        await db.execute(select(ShotImage).where(ShotImage.shot_id == shot.id))
+    ).scalar_one_or_none()
+    line = (
+        await db.execute(
+            select(AudioClip).where(
+                AudioClip.owner_type == AudioOwnerType.SHOT, AudioClip.owner_id == shot.id
+            )
+        )
+    ).scalar_one_or_none()
+    return plan_clip(
+        shot,
+        cast=cast,
+        speaker=speaker,
+        sheets=await _canonical_sheets(db, project_id),
+        still=still,
+        line=line,
+    )
+
+
 async def request_clip(
     db: DbSession, user_id: uuid.UUID, project_id: uuid.UUID, shot_id: uuid.UUID
 ) -> JobDispatch | None:
-    """Queue the one expensive generation in this product (M6).
+    """Queue the one expensive generation in this product: the cast
+    performing one shot (M7, spec 14.2).
 
-    With a still, no moderation call: the picture already passed the gate
-    when it was drawn, and `motion_prompt` describes camera movement rather
-    than content. A second classification of the same approved picture
-    would be a second chance to refuse work the user has already paid to
-    produce.
+    Refused with nothing held when somebody in the shot has no sheet, or
+    when an on-screen line the model needs has not been recorded: a clip
+    made without either would drift or be voiced wrong, and still be billed.
 
-    Without a still the clip is made from the script alone, so what the
-    model reads is `image_prompt` -- user-derived text that no gate has seen
-    yet -- and it is checked here, before the hold, like a still's would be.
+    With a still, no moderation call: the picture already passed the gate.
+    Without one, what the model reads is user-derived text no gate has seen
+    yet, and it is checked here, before the hold, like a still's would be.
     """
     project = await get_project(db, user_id, project_id)
     if project is None:
@@ -476,24 +514,19 @@ async def request_clip(
     if shot is None:
         return None
 
-    still = (
-        await db.execute(
-            select(ShotImage).where(ShotImage.shot_id == shot.id, ShotImage.asset_id.isnot(None))
-        )
-    ).scalar_one_or_none()
-    if still is None:
-        # The whole prompt the model will read, not just the frame: with no
-        # picture to have vetted, the motion text is content too.
-        verdict = await check_and_record(
-            db, project, f"{clip_scene_prompt(shot)}\n\n{shot.motion_prompt}"
-        )
+    plan = await clip_plan_for(db, project_id, shot)
+    if plan.missing_sheets:
+        raise MissingSheets(plan.missing_sheets)
+    # A line recorded for words since rewritten is not this shot's line.
+    if plan.missing_line or (
+        plan.audio is not None and plan.audio.state is not ArtifactState.FRESH
+    ):
+        raise MissingLine(shot.id)
+
+    if plan.still is None:
+        verdict = await check_and_record(db, project, plan.prompt)
         if not verdict.allowed:
             raise Blocked(verdict.reason or "This shot can't be used to generate a video.")
-
-    input_hash = shot_clip_input_hash(
-        motion_hash_for_shot(shot),
-        clip_source_hash(shot, None if still is None else still.content_hash),
-    )
 
     # One clip row per shot, rewritten in place on regeneration -- the same
     # rule as one still per shot. Created before the job so target_id is
@@ -505,9 +538,9 @@ async def request_clip(
     if clip is None:
         clip = ShotClip(
             shot_id=shot.id,
-            source_image_id=None if still is None else still.id,
+            source_image_id=None if plan.still is None else plan.still.id,
             duration_sec=shot.duration_sec,
-            input_hash=input_hash,
+            input_hash=plan.input_hash,
             state=ArtifactState.GENERATING,
             created_at=now,
             updated_at=now,
@@ -521,7 +554,7 @@ async def request_clip(
         kind=JobKind.GENERATE_SHOT_CLIP,
         target_table="shot_clips",
         target_id=clip.id,
-        input_hash=input_hash,
+        input_hash=plan.input_hash,
     )
 
     if dispatch.enqueued:
@@ -535,18 +568,18 @@ async def request_clip(
             description="shot clip",
         )
         dispatch.job.credits_held = credits
-        # Rewritten here, not in the worker, for the reason M4's _load_refs
-        # gives: these are what the hold was priced against, and the user
-        # can edit the shot while the job sits in the queue.
-        clip.source_image_id = None if still is None else still.id
+        # Rewritten here, not in the worker: these are what the hold was
+        # priced against, and the user can edit the shot, redraw a sheet or
+        # re-record the line while the job sits in the queue.
+        clip.source_image_id = None if plan.still is None else plan.still.id
         clip.duration_sec = shot.duration_sec
         clip.params = {
             **CLIP_PARAMS,
-            "motion_prompt": shot.motion_prompt,
-            # Only with no still: the frame itself, since there is no
-            # picture to carry it. Read by the worker, from the row, for
-            # the same reason as motion_prompt.
-            **({} if still is not None else {"scene_prompt": clip_scene_prompt(shot)}),
+            "prompt": plan.prompt,
+            "ref_character_image_ids": [str(sheet.id) for sheet in plan.refs],
+            "first_frame_image_id": None if plan.still is None else str(plan.still.id),
+            "audio_clip_id": None if plan.audio is None else str(plan.audio.id),
+            "audio_mode": plan.audio_mode,
         }
         clip.state = ArtifactState.GENERATING
         clip.updated_at = now
