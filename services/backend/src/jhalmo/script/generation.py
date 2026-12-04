@@ -101,21 +101,26 @@ Rules you must follow:
 - Every shot lasts at most {float(MAX_SHOT_SECONDS):g} seconds. This is a hard limit \
 of the video model, not a stylistic preference.
 - Every shot needs TWO prompts: `image_prompt` describes the frame as a still \
-image, `motion_prompt` describes only what moves within it.
+image, `motion_prompt` describes the action and the performance: what the \
+characters do and how they deliver their line, not only what the camera does.
 - `image_prompt` must be self-contained. It is sent to an image model that has \
 not read the story, so name what is visible rather than referring back.
-- Prefer narration, reaction shots and off-screen dialogue. Characters' mouths \
-cannot be synchronised to speech, so on-screen dialogue looks wrong. Use \
-`dialogue_kind: "on_screen"` only when nothing else will carry the moment.
+- The cast performs the film. Prefer `dialogue_kind: "on_screen"`: a character \
+speaks their own line on camera, and the video model moves their lips to it. \
+Name the speaker in that shot's `motion_prompt`.
+- Use narration only for transitions: time passing, a change of place, what no \
+character could say.
+- At most one character speaks in a shot. For a reply, cut to the other \
+character in a new shot (shot / reverse-shot).
+- A line must fit its shot: at most about 2.5 words per second of \
+`duration_sec`. Split a longer speech across shots.
 - `dialogue_kind` and `speech_text` are one decision, not two. A shot whose \
 `dialogue_kind` is anything but `"none"` MUST carry the words in \
 `speech_text`; a shot with nothing heard over it MUST be \
 `dialogue_kind: "none"`. A dialogue kind with an empty `speech_text` is a \
 silent shot wearing a label, and is never what was meant.
-- Unless the story is wordless, carry it with narration: most shots that \
-advance the story should have `dialogue_kind: "narration"` and the line to \
-be read in `speech_text`. A film with no `speech_text` anywhere is a silent \
-film.
+- Unless the story is wordless, most shots that advance it should carry a \
+line in `speech_text`. A film with no `speech_text` anywhere is a silent film.
 - Aim for 10 to 30 shots in total. Do not pad a short story.
 """
 

@@ -425,3 +425,25 @@ def test_schema_caps_duration_at_max_shot_seconds():
     scene = SCRIPT_JSON_SCHEMA["schema"]["properties"]["scenes"]["items"]
     shot = scene["properties"]["shots"]["items"]
     assert shot["properties"]["duration_sec"]["maximum"] == 8.0
+
+
+def test_prompt_prefers_on_screen_dialogue():
+    """Spec 14.1: the cast performs the script, so characters speak their own
+    lines on camera and narration is left for transitions."""
+    from jhalmo.script.generation import _SYSTEM
+
+    assert 'Prefer `dialogue_kind: "on_screen"`' in _SYSTEM
+    assert "Characters' mouths cannot be synchronised" not in _SYSTEM
+
+
+def test_prompt_says_one_speaker_per_shot():
+    from jhalmo.script.generation import _SYSTEM
+
+    assert "At most one character speaks in a shot" in _SYSTEM
+
+
+def test_prompt_version_is_3():
+    from jhalmo.script.hashes import PROMPT_VERSION, SCRIPT_PARAMS
+
+    assert PROMPT_VERSION == 3
+    assert SCRIPT_PARAMS["prompt_version"] == 3

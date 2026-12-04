@@ -15,7 +15,10 @@ from jhalmo.models.script import MAX_SHOT_SECONDS, MAX_SHOTS, Scene, Shot
 # is exactly what this number is for -- and until it was bumped, pressing
 # "Write it again" returned the already-succeeded job for the old hash and
 # looked like a button that did nothing.
-PROMPT_VERSION = 2
+#
+# 3 (2026-12-05, M7): the cast performs the script. _SYSTEM now prefers
+# on-screen dialogue, one speaker per shot, and lines that fit their shot.
+PROMPT_VERSION = 3
 
 # Imported rather than restated: a drifted copy would leave the hash
 # describing parameters that were not used (R1).
