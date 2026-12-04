@@ -147,8 +147,9 @@ async def test_a_shot_can_be_added_to_a_scene(logged_in, db):
     assert response.status_code == 201
     added = response.json()
     assert added["order_index"] == len(scene["shots"])
-    # The model limit, not zero: a zero-second shot is refused by the clip
-    # provider and renders as nothing.
+    # Not zero (a zero-second shot is refused by the clip provider and
+    # renders as nothing), and not the 8 s cap (clips are priced by the
+    # second since M7).
     assert added["duration_sec"] == "5.00"
 
 

@@ -107,11 +107,11 @@ export function ShotCard({
 
       <div className="mb-3 grid grid-cols-3 gap-3">
         <label>
-          <span className="label">Seconds · max 5</span>
+          <span className="label">Seconds · max 8</span>
           <input
             type="number"
             min="0.5"
-            max="5"
+            max="8"
             step="0.25"
             value={shot.duration_sec}
             // Kept as the string the user typed. The API takes a decimal

@@ -136,7 +136,7 @@ async def test_a_partial_patch_leaves_other_fields_alone(logged_in, db):
     assert patched["motion_prompt"] == before["motion_prompt"]
 
 
-async def test_a_shot_longer_than_five_seconds_is_refused(logged_in, db):
+async def test_a_shot_longer_than_eight_seconds_is_refused(logged_in, db):
     from jhalmo.worker import run_generate_script
 
     project_id = await _project_with_story(logged_in)
@@ -145,7 +145,7 @@ async def test_a_shot_longer_than_five_seconds_is_refused(logged_in, db):
 
     shot = (await logged_in.get(f"/projects/{project_id}/script")).json()["scenes"][0]["shots"][0]
     response = await logged_in.patch(
-        f"/projects/{project_id}/shots/{shot['id']}", json={"duration_sec": "5.5"}
+        f"/projects/{project_id}/shots/{shot['id']}", json={"duration_sec": "8.5"}
     )
     # 422, not a 500 from the database CHECK.
     assert response.status_code == 422

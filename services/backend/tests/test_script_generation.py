@@ -16,7 +16,12 @@ from jhalmo.providers.base import (
     ProviderResponseError,
     ProviderTransportError,
 )
-from jhalmo.script.generation import MIN_SHOT_SECONDS, apply_script, parse_script
+from jhalmo.script.generation import (
+    MIN_SHOT_SECONDS,
+    SCRIPT_JSON_SCHEMA,
+    apply_script,
+    parse_script,
+)
 from jhalmo.script.hashes import (
     content_hash_for_scene,
     content_hash_for_shot,
@@ -71,7 +76,7 @@ def test_an_over_long_shot_is_clamped_not_rejected():
         '"shots":[{"image_prompt":"p","motion_prompt":"m","duration_sec":9.5,'
         '"camera":"wide","dialogue_kind":"none","speech_text":""}]}]}'
     )
-    assert draft.scenes[0].shots[0].duration_sec == Decimal("5.00")
+    assert draft.scenes[0].shots[0].duration_sec == Decimal("8.00")
 
 
 def test_an_invented_camera_angle_falls_back():
@@ -414,3 +419,9 @@ def test_a_kind_that_agrees_with_its_words_is_left_alone():
     shot = parsed.scenes[0].shots[0]
     assert shot.dialogue_kind.value == "off_screen"
     assert shot.speech_text == "Why did you come back?"
+
+
+def test_schema_caps_duration_at_max_shot_seconds():
+    scene = SCRIPT_JSON_SCHEMA["schema"]["properties"]["scenes"]["items"]
+    shot = scene["properties"]["shots"]["items"]
+    assert shot["properties"]["duration_sec"]["maximum"] == 8.0

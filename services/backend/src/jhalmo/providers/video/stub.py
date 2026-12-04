@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from jhalmo.config import settings
+from jhalmo.models.script import MAX_SHOT_SECONDS
 from jhalmo.providers.base import (
     ProviderRefusedError,
     ProviderResponseError,
@@ -21,11 +22,10 @@ VIDEO_MIME = "video/mp4"
 FPS = 30
 SIZE = "1280x720"
 
-#: Spec section 8: every current image-to-video model caps a clip at about
-#: five seconds, and `shots.duration_sec` has a DB constraint to match. The
+#: The shot cap (`shots.duration_sec` has a DB constraint to match). The
 #: stub refuses beyond it rather than quietly encoding a minute, so a caller
 #: that lost the constraint finds out here instead of in a Final render.
-MAX_SECONDS = 5.0
+MAX_SECONDS = float(MAX_SHOT_SECONDS)
 
 
 class StubVideoProvider:

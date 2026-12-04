@@ -68,20 +68,20 @@ async def test_a_shot_round_trips(db):
     assert stored.state is ArtifactState.FRESH
 
 
-async def test_five_seconds_is_allowed(db):
-    """Spec section 8: the limit is <= 5.0, not < 5.0."""
+async def test_a_shot_may_last_eight_seconds(db):
+    """Spec 14.5: the limit is <= 8.0, not < 8.0."""
     project = await _project(db)
     scene = await _scene(db, project)
-    db.add(_shot(scene, duration="5.00"))
+    db.add(_shot(scene, duration="8.00"))
     await db.flush()
 
 
-async def test_a_longer_shot_is_rejected_by_the_database(db):
+async def test_a_shot_may_not_last_more_than_eight(db):
     """Every current image-to-video model has a hard clip-length limit, so
     this is a data invariant, not a validation nicety."""
     project = await _project(db)
     scene = await _scene(db, project)
-    db.add(_shot(scene, duration="5.01"))
+    db.add(_shot(scene, duration="8.01"))
     with pytest.raises(IntegrityError):
         await db.flush()
 

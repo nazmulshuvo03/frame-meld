@@ -39,10 +39,9 @@ async def test_animating_nothing_is_refused_rather_than_billed():
         await StubVideoProvider().animate(image=b"", motion_prompt="x", duration_sec=2.0, params={})
 
 
-@pytest.mark.parametrize("duration", [0.0, -1.0, 5.5, 60.0])
+@pytest.mark.parametrize("duration", [0.0, -1.0, 8.5, 60.0])
 async def test_a_clip_outside_the_model_limit_is_refused(duration):
-    """Spec section 8: every current image-to-video model caps a clip at
-    about five seconds, which is why shots.duration_sec has a constraint.
+    """The shot cap (spec 14.5) is why shots.duration_sec has a constraint.
     A caller that lost it finds out here, not in a Final render."""
     with pytest.raises(ProviderRefusedError):
         await StubVideoProvider().animate(

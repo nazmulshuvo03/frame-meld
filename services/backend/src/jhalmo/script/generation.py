@@ -92,14 +92,14 @@ SCRIPT_JSON_SCHEMA: dict[str, Any] = {
     },
 }
 
-_SYSTEM = """\
+_SYSTEM = f"""\
 You are a shot-list editor for a short AI-generated film. The user message is \
 the story verbatim; you turn it into a numbered list of scenes, each broken \
 into shots.
 
 Rules you must follow:
-- Every shot lasts at most 5 seconds. This is a hard limit of the video model, \
-not a stylistic preference.
+- Every shot lasts at most {float(MAX_SHOT_SECONDS):g} seconds. This is a hard limit \
+of the video model, not a stylistic preference.
 - Every shot needs TWO prompts: `image_prompt` describes the frame as a still \
 image, `motion_prompt` describes only what moves within it.
 - `image_prompt` must be self-contained. It is sent to an image model that has \

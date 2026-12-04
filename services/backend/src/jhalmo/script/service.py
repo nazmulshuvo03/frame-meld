@@ -10,7 +10,6 @@ from jhalmo.jobs.service import JobDispatch, ensure_job
 from jhalmo.models.job import Job, JobKind
 from jhalmo.models.project import Project
 from jhalmo.models.script import (
-    MAX_SHOT_SECONDS,
     ArtifactState,
     CameraAngle,
     DialogueKind,
@@ -25,6 +24,10 @@ from jhalmo.script.hashes import (
     script_input_hash,
 )
 from jhalmo.staleness import recompute_staleness
+
+#: A hand-added shot's length. At the column's scale already: Decimal("5.0")
+#: and Decimal("5.00") serialise, and therefore hash, differently.
+NEW_SHOT_SECONDS = Decimal("5.00")
 
 
 class EmptyStory(Exception):
@@ -395,10 +398,9 @@ async def add_shot(
         order_index=len(shots),
         image_prompt="",
         motion_prompt="",
-        # Quantised to the column's scale, like every other write of
-        # this field: Decimal("5.0") and Decimal("5.00") serialise
-        # differently and therefore hash differently.
-        duration_sec=MAX_SHOT_SECONDS.quantize(Decimal("0.01")),
+        # Not the cap: since M7 a clip is priced by the second, and a blank
+        # shot at 8 s would be the dearest clip in the film by default.
+        duration_sec=NEW_SHOT_SECONDS,
         # Spelled out rather than left to the column defaults: those are
         # applied at flush, and content_hash_for_shot reads `.value` off
         # both enums before then.

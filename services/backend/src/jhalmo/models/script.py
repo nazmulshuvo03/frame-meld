@@ -19,11 +19,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from jhalmo.db import Base
 from jhalmo.models.columns import enum_column
 
-# Spec section 8: every current image-to-video model has a hard clip-length
-# limit, so this is a property of the data. Enforced in three places -- the
+# Spec section 14.5 (was 5.0 in section 8): the reference-to-video models M7
+# performs shots with run to 8 seconds or more, so a line can be spoken
+# whole. Still a property of the data. Enforced in three places -- the
 # CHECK below, the generator's JSON schema, and the edit schema -- because
 # the value arrives from three different directions.
-MAX_SHOT_SECONDS = Decimal("5.0")
+MAX_SHOT_SECONDS = Decimal("8.0")
 
 # Spec section 1: 1-3 minutes, 10-30 shots. The cap is enforced; there is
 # deliberately no floor, because padding a short story with invented shots
@@ -119,7 +120,7 @@ class Shot(Base):
     __tablename__ = "shots"
     __table_args__ = (
         CheckConstraint(
-            "duration_sec > 0 AND duration_sec <= 5.0",
+            "duration_sec > 0 AND duration_sec <= 8.0",
             name="ck_shots_duration_sec",
         ),
         UniqueConstraint(
