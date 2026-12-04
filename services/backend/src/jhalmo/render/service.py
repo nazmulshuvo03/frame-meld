@@ -1,6 +1,7 @@
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession as DbSession
@@ -8,10 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 from jhalmo.credits.pricing import quote_for, quote_for_clip
 from jhalmo.credits.service import hold
 from jhalmo.jobs.service import JobDispatch, ensure_job
+from jhalmo.models.asset import Asset
 from jhalmo.models.job import JobKind
 from jhalmo.models.project import Project
 from jhalmo.models.render import Render, RenderKind
-from jhalmo.models.script import ArtifactState, Scene, Shot
+from jhalmo.models.script import ArtifactState, DialogueKind, Scene, Shot
 from jhalmo.models.shots import AudioClip, AudioKind, AudioOwnerType, ShotClip, ShotImage
 from jhalmo.moderation.service import Blocked, check_and_record
 from jhalmo.projects.service import get_project
@@ -145,6 +147,14 @@ async def _clips_by_shot(db: DbSession, shot_ids: list[uuid.UUID]) -> dict[uuid.
     return {clip.shot_id: clip for clip in rows}
 
 
+async def _asset_durations(db: DbSession, asset_ids: list[uuid.UUID]) -> dict[uuid.UUID, Decimal]:
+    """Measured lengths (assets.duration_sec), skipping the unmeasured."""
+    if not asset_ids:
+        return {}
+    rows = await db.execute(select(Asset.id, Asset.duration_sec).where(Asset.id.in_(asset_ids)))
+    return {asset_id: seconds for asset_id, seconds in rows if seconds is not None}
+
+
 async def _music_clip(db: DbSession, project_id: uuid.UUID) -> AudioClip | None:
     """The Project's one score. `audio_clips`' polymorphic owner finally has
     its second writer (M4-D4 declared it for exactly this)."""
@@ -238,12 +248,22 @@ async def build_scene_spec(db: DbSession, project_id: uuid.UUID, kind: RenderKin
         if missing:
             raise MissingStills(len(missing), len(shots))
 
+    clip_lengths = await _asset_durations(db, [clip.asset_id for clip in clips.values()])
+
     spec_shots = []
     for index, shot in enumerate(shots):
         still = stills.get(shot.id)
         clip = speech.get(shot.id)
         video = clips.get(shot.id)
         motion_from, motion_to = ken_burns(shot, index)
+        # The clip speaks the line itself (M7), so laying our recording too
+        # would be two voices. Narration is never in the clip, so it stays.
+        speaks = (
+            video is not None
+            and bool(video.params.get("has_speech"))
+            and shot.dialogue_kind is DialogueKind.ON_SCREEN
+        )
+        length = None if video is None else clip_lengths.get(video.asset_id)
         spec_shots.append(
             SpecShot(
                 shot_id=shot.id,
@@ -254,11 +274,13 @@ async def build_scene_spec(db: DbSession, project_id: uuid.UUID, kind: RenderKin
                 still_content_hash=None if still is None else still.content_hash,
                 clip_asset_id=None if video is None else video.asset_id,
                 clip_content_hash=None if video is None else video.content_hash,
+                clip_has_speech=speaks,
+                clip_duration_sec=None if length is None else float(length),
                 motion_from=motion_from,
                 motion_to=motion_to,
                 audio=(
                     []
-                    if clip is None or clip.asset_id is None
+                    if clip is None or clip.asset_id is None or speaks
                     else [
                         SpecAudio(
                             asset_id=clip.asset_id,

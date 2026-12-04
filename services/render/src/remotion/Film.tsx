@@ -2,6 +2,7 @@ import React from "react";
 import {
   AbsoluteFill,
   Audio,
+  Freeze,
   Img,
   OffthreadVideo,
   Sequence,
@@ -9,7 +10,7 @@ import {
   interpolate,
   useCurrentFrame,
 } from "remotion";
-import { type SceneSpec, type SpecShot, shotFrames } from "../types.ts";
+import { type SceneSpec, type SpecShot, clipFrames, shotFrames } from "../types.ts";
 
 /** Decibels to the linear multiplier Remotion's `volume` wants.
  *
@@ -32,6 +33,7 @@ function gain(db: number): number {
 const Shot: React.FC<{ shot: SpecShot; fps: number }> = ({ shot, fps }) => {
   const frame = useCurrentFrame();
   const total = shotFrames(shot, fps);
+  const played = clipFrames(shot, fps);
 
   const [fromX, fromY, fromZoom] = shot.motion.from;
   const [toX, toY, toZoom] = shot.motion.to;
@@ -57,14 +59,25 @@ const Shot: React.FC<{ shot: SpecShot; fps: number }> = ({ shot, fps }) => {
         // instead of asking a headless browser to play a video in real time,
         // which is both faster and the only one that renders deterministically.
         //
-        // muted, and that is a statement about the film rather than about a
-        // provider. Spec §8 assumed image-to-video models return silent
-        // clips and built the audio design on laying narration, dialogue and
-        // music over that silence — but Veo 3.1 returns an AAC track and
-        // refuses `generateAudio: false`, so an unmuted clip would play the
-        // model's invented ambience on top of the narration. The mix comes
-        // from `shot.audio` and the score, always, whatever the clip carries.
-        <OffthreadVideo src={shot.clip_url} style={fill} muted />
+        // Muted unless the clip speaks the shot's line (M7). A clip that
+        // does not would otherwise play the model's invented ambience over
+        // the narration; one that does is the line, and the backend left
+        // our recording out of `shot.audio` so there is one voice.
+        //
+        // A clip shorter than its shot holds its last frame for the rest,
+        // so the timeline keeps the length the script gave it.
+        <>
+          <Sequence durationInFrames={played}>
+            <OffthreadVideo src={shot.clip_url} style={fill} muted={!shot.clip_has_speech} />
+          </Sequence>
+          {played < total ? (
+            <Sequence from={played}>
+              <Freeze frame={played - 1}>
+                <OffthreadVideo src={shot.clip_url} style={fill} muted />
+              </Freeze>
+            </Sequence>
+          ) : null}
+        </>
       ) : (
         <Img
           src={shot.still_url ?? ""}

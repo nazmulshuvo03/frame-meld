@@ -163,6 +163,8 @@ def test_the_contract_shape_matches_the_design_spec():
         "duration_sec",
         "still_url",
         "clip_url",
+        "clip_has_speech",
+        "clip_duration_sec",
         "motion",
         "transition_in",
         "audio",

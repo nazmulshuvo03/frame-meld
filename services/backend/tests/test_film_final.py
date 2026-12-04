@@ -487,3 +487,100 @@ async def test_the_filename_extension_matches_the_media_type(logged_in, db, mime
 
     response = await logged_in.get(f"/assets/{asset.id}?download=true")
     assert response.headers["content-disposition"].endswith(f'.{mime.split("/")[1]}"')
+
+
+# --- the cast's own voices (M7 Task 7) -------------------------------------
+
+
+async def _voiced_final(client, db, monkeypatch, *, audio_mode="driven", clip_seconds=None):
+    """One on-screen shot and one narrated shot, each with a recorded line,
+    every shot animated by a provider of the given audio mode. Returns the
+    Final's spec and the two shot ids."""
+    from test_shots_clips import _record, _Recording, _shots, _speak_on_screen
+
+    from jhalmo.render.service import build_scene_spec
+
+    class _Provider(_Recording):
+        async def animate(self, *, duration_sec, **kwargs):
+            return await super().animate(duration_sec=clip_seconds or duration_sec, **kwargs)
+
+    provider = _Provider()
+    provider.audio_mode = audio_mode
+    monkeypatch.setattr("jhalmo.worker.get_video_provider", lambda: provider)
+    project_id = await drawn(client, db)
+    await grant(db, await _user_id(db), 3000, "test")
+    await db.commit()
+
+    shots = await _shots(client, project_id)
+    spoken = next(s for s in shots if s["character_ids"])["id"]
+    narrated = next(s["id"] for s in shots if s["id"] != spoken)
+    await _speak_on_screen(client, db, project_id, spoken)
+    narrating = await client.patch(
+        f"/projects/{project_id}/shots/{narrated}",
+        json={"dialogue_kind": "narration", "speech_text": "Meanwhile, elsewhere."},
+    )
+    assert narrating.status_code == 200, narrating.text
+    for shot_id in (spoken, narrated):
+        await _record(client, db, project_id, shot_id)
+    for shot in await _shots(client, project_id):
+        started = await client.post(f"/projects/{project_id}/shots/{shot['id']}/clip")
+        assert started.status_code == 202, started.text
+        await run_generate_shot_clip(db, uuid.UUID(started.json()["id"]))
+        await db.commit()
+
+    spec = await build_scene_spec(db, uuid.UUID(project_id), RenderKind.FINAL)
+    by_id = {str(shot.shot_id): shot for shot in spec.shots}
+    return spec, by_id[spoken], by_id[narrated]
+
+
+async def test_final_omits_dialogue_audio_when_clip_has_speech(logged_in, db, monkeypatch):
+    """Review Focus 3: one voice on the soundtrack, never the clip's and ours."""
+    spec, spoken, _ = await _voiced_final(logged_in, db, monkeypatch)
+
+    assert spoken.clip_has_speech is True
+    assert spoken.audio == []
+    shot = next(s for s in spec.to_request()["shots"] if s["id"] == str(spoken.shot_id))
+    assert shot["clip_has_speech"] is True and shot["audio"] == []
+
+
+async def test_final_keeps_narration_over_a_speaking_clip(logged_in, db, monkeypatch):
+    _, _, narrated = await _voiced_final(logged_in, db, monkeypatch)
+
+    assert narrated.clip_has_speech is False
+    assert len(narrated.audio) == 1
+
+
+async def test_final_with_silent_clip_lays_the_line(logged_in, db, monkeypatch):
+    """The M6 behaviour, kept for a provider that cannot speak."""
+    _, spoken, _ = await _voiced_final(logged_in, db, monkeypatch, audio_mode="none")
+
+    assert spoken.clip_has_speech is False
+    assert len(spoken.audio) == 1
+
+
+async def test_preview_never_sets_clip_has_speech(logged_in, db, monkeypatch):
+    from jhalmo.render.service import build_scene_spec
+
+    await _voiced_final(logged_in, db, monkeypatch)
+    preview = await build_scene_spec(db, await _project_id(db), RenderKind.PREVIEW)
+
+    assert not any(shot.clip_has_speech for shot in preview.shots)
+    assert all(shot["clip_has_speech"] is False for shot in preview.to_request()["shots"])
+
+
+async def test_short_clip_in_long_shot_keeps_shot_duration(logged_in, db, monkeypatch):
+    """Review Focus 5: a 4 s clip in a longer shot holds its last frame; the
+    timeline keeps the shot's length and the render is told the clip's."""
+    spec, spoken, _ = await _voiced_final(logged_in, db, monkeypatch, clip_seconds=1.0)
+
+    assert spoken.clip_duration_sec == pytest.approx(1.0, abs=0.05)
+    assert spoken.duration_sec > 1.0
+    shot = next(s for s in spec.to_request()["shots"] if s["id"] == str(spoken.shot_id))
+    assert shot["duration_sec"] == spoken.duration_sec
+    assert shot["clip_duration_sec"] == spoken.clip_duration_sec
+
+
+async def _project_id(db) -> uuid.UUID:
+    from jhalmo.models.project import Project
+
+    return (await db.execute(select(Project.id))).scalar_one()

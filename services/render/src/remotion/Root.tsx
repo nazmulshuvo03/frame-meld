@@ -11,7 +11,7 @@ export const COMPOSITION_ID = "Film";
  *  cannot be opened in the Studio at all, which is where a change to the
  *  Ken Burns curve is actually judged. */
 const PLACEHOLDER: SceneSpec = {
-  version: 1,
+  version: 2,
   kind: "preview",
   fps: 30,
   width: 1280,

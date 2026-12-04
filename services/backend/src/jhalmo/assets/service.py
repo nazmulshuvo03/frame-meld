@@ -56,6 +56,54 @@ def wav_duration(data: bytes) -> Decimal | None:
     return None
 
 
+def _mp4_boxes(data: bytes, start: int, end: int):
+    """(type, payload start, payload end) for each ISO-BMFF box in a range."""
+    at = start
+    while at + 8 <= end:
+        size, kind = struct.unpack(">I4s", data[at : at + 8])
+        header = 8
+        if size == 1:
+            if at + 16 > end:
+                return
+            size = struct.unpack(">Q", data[at + 8 : at + 16])[0]
+            header = 16
+        elif size == 0:
+            size = end - at
+        if size < header or at + size > end:
+            return
+        yield kind, at + header, at + size
+        at += size
+
+
+def mp4_duration(data: bytes) -> Decimal | None:
+    """How long an MP4 runs, from its `moov/mvhd` box, or None.
+
+    The video sibling of wav_duration, and the same trade: a box walk in
+    struct rather than an ffprobe dependency, because the one number needed
+    is mvhd's duration over its timescale. M7's render holds a clip's last
+    frame when the clip is shorter than its shot, and needs this to know
+    where the clip ends.
+    """
+    for kind, start, end in _mp4_boxes(data, 0, len(data)):
+        if kind != b"moov":
+            continue
+        for inner, body, stop in _mp4_boxes(data, start, end):
+            if inner != b"mvhd" or body + 4 > stop:
+                continue
+            version = data[body]
+            if version == 1 and body + 32 <= stop:
+                scale, length = struct.unpack(">IQ", data[body + 20 : body + 32])
+            elif version == 0 and body + 20 <= stop:
+                scale, length = struct.unpack(">II", data[body + 12 : body + 20])
+            else:
+                return None
+            if not scale:
+                return None
+            seconds = Decimal(length) / Decimal(scale)
+            return seconds.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return None
+
+
 async def store_asset(
     db: DbSession, *, user_id: uuid.UUID, data: bytes, mime: str, ext: str
 ) -> Asset:
@@ -80,7 +128,7 @@ async def store_asset(
         sha256=hashlib.sha256(data).hexdigest(),
         width=dimensions[0] if dimensions else None,
         height=dimensions[1] if dimensions else None,
-        duration_sec=wav_duration(data),
+        duration_sec=wav_duration(data) or mp4_duration(data),
         created_at=datetime.now(UTC),
     )
     db.add(asset)

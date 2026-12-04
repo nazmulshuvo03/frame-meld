@@ -10,7 +10,7 @@ from jhalmo.models.script import CameraAngle, Shot
 #: -- it is the Python-to-Node contract's version, not the composition's
 #: (that is COMPOSITION_VERSION, and it lives with the hashes because it
 #: invalidates artifacts rather than breaking a parser).
-SPEC_VERSION = 1
+SPEC_VERSION = 2
 
 FPS = 30
 
@@ -57,6 +57,14 @@ class SpecShot:
     #: a Final is a bug the assembler refuses before it gets here (M6-D7).
     clip_asset_id: uuid.UUID | None = None
     clip_content_hash: str | None = None
+    #: The clip's own soundtrack speaks the shot's line (M7). The renderer
+    #: then plays it unmuted, and the line is absent from `audio`, so the
+    #: Final has exactly one voice. Never true in a Preview.
+    clip_has_speech: bool = False
+    #: How long the clip actually runs, when known. A model may return less
+    #: than the shot asked for; the renderer holds the last frame for the
+    #: rest rather than shortening the timeline.
+    clip_duration_sec: float | None = None
 
 
 @dataclass(frozen=True)
@@ -115,6 +123,8 @@ class SceneSpec:
                     "clip_url": (
                         None if shot.clip_asset_id is None else signed_asset_url(shot.clip_asset_id)
                     ),
+                    "clip_has_speech": shot.clip_has_speech,
+                    "clip_duration_sec": shot.clip_duration_sec,
                     "motion": {
                         "kind": "kenburns",
                         "from": list(shot.motion_from),
@@ -159,6 +169,8 @@ class SceneSpec:
                     "duration_sec": shot.duration_sec,
                     "still": shot.still_content_hash,
                     "clip": shot.clip_content_hash,
+                    "clip_has_speech": shot.clip_has_speech,
+                    "clip_duration_sec": shot.clip_duration_sec,
                     "motion": {"from": list(shot.motion_from), "to": list(shot.motion_to)},
                     "transition_in": "cut",
                     "audio": [

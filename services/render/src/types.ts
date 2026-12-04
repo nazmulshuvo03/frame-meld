@@ -33,6 +33,13 @@ export type SpecShot = {
   /** Null in a preview. M6 fills it, and the composition will read it
    *  instead of the still (§4.2). */
   clip_url: string | null;
+  /** Spec v2 (M7). The clip's own soundtrack speaks the shot's line, so it
+   *  plays unmuted and the line is absent from `audio`. Missing (v1) means
+   *  false. */
+  clip_has_speech?: boolean;
+  /** Spec v2. How long the clip really runs; shorter than the shot means the
+   *  last frame is held. Missing or null means "assume it fills the shot". */
+  clip_duration_sec?: number | null;
   motion: Motion;
   transition_in: { kind: string };
   audio: SpecAudio[];
@@ -49,17 +56,18 @@ export type SceneSpec = {
   shots: SpecShot[];
 };
 
-/** The one spec version this service understands. A document that claims a
+/** The spec versions this service understands. A document that claims a
  *  version we do not know is rejected rather than rendered on a guess: the
- *  point of versioning the contract is that a mismatch is loud. */
-export const SUPPORTED_SPEC_VERSION = 1;
+ *  point of versioning the contract is that a mismatch is loud. v2 only adds
+ *  optional shot fields, so a v1 document still renders. */
+export const SUPPORTED_SPEC_VERSIONS = [1, 2];
 
 export function validateSpec(value: unknown): SceneSpec {
   const spec = value as SceneSpec;
   if (!spec || typeof spec !== "object") throw new Error("The scene spec is not an object.");
-  if (spec.version !== SUPPORTED_SPEC_VERSION) {
+  if (!SUPPORTED_SPEC_VERSIONS.includes(spec.version)) {
     throw new Error(
-      `This service renders scene spec version ${SUPPORTED_SPEC_VERSION}, not ${spec.version}.`,
+      `This service renders scene spec versions ${SUPPORTED_SPEC_VERSIONS.join(", ")}, not ${spec.version}.`,
     );
   }
   if (!Array.isArray(spec.shots) || spec.shots.length === 0) {
@@ -81,6 +89,14 @@ export function validateSpec(value: unknown): SceneSpec {
  *  produces a frame rather than an empty sequence Remotion refuses. */
 export function shotFrames(shot: SpecShot, fps: number): number {
   return Math.max(1, Math.round(shot.duration_sec * fps));
+}
+
+/** Frames of the clip itself, at most the shot's. Floored, so the held
+ *  frame is one the clip really has rather than a seek past its end. */
+export function clipFrames(shot: SpecShot, fps: number): number {
+  const total = shotFrames(shot, fps);
+  if (!shot.clip_duration_sec) return total;
+  return Math.min(total, Math.max(1, Math.floor(shot.clip_duration_sec * fps)));
 }
 
 export function totalFrames(spec: SceneSpec): number {
