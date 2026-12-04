@@ -58,6 +58,7 @@ async def get_film(project_id: uuid.UUID, user: CurrentUser, db: Db) -> FilmOut:
         stills_ready=view.stills_ready,
         clips_ready=view.clips_ready,
         clips_stale=view.clips_stale,
+        animate_quote=view.animate_quote,
         duration_sec=view.duration_sec,
         music=MusicOut.model_validate(view.music) if view.music is not None else None,
         preview=RenderOut.model_validate(view.render) if view.render is not None else None,

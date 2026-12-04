@@ -363,6 +363,8 @@ export type ShotMedia = Shot & {
   still: ShotImage | null;
   audio: AudioClip | null;
   clip: ShotClip | null;
+  /** Credits to animate this shot now: priced by the second. */
+  clip_quote: number;
 };
 
 export type ShotsView = {
@@ -427,6 +429,8 @@ export type FilmView = {
    *  still counts as ready — whether to pay to redo it is the user's call. */
   clips_ready: number;
   clips_stale: number;
+  /** Credits to animate every shot without a fresh clip, by the second. */
+  animate_quote: number;
   duration_sec: number;
   music: Music | null;
   preview: Render | null;

@@ -5,7 +5,7 @@ from sqlalchemy import select
 from test_render_api import _user_id, drawn, scripted
 from test_render_jobs import FAKE_MP4, _FakeRenderClient
 
-from jhalmo.credits.pricing import quote_for
+from jhalmo.credits.pricing import quote_for, quote_for_clip
 from jhalmo.credits.service import balance, grant
 from jhalmo.models.job import Job, JobKind, JobState
 from jhalmo.models.render import Render, RenderKind
@@ -56,7 +56,7 @@ async def test_a_clip_is_animated_from_the_still_and_stored(logged_in, db):
     # It records which picture it was animated from -- spec section 11's
     # drift mitigation rests on that being answerable.
     assert clip.source_image_id == uuid.UUID(shot["still"]["id"])
-    assert clip.credits_spent == quote_for(JobKind.GENERATE_SHOT_CLIP)
+    assert clip.credits_spent == quote_for_clip(clip.duration_sec)
 
 
 async def test_two_shots_get_two_different_clips(logged_in, db):
@@ -101,7 +101,7 @@ async def test_a_clip_can_be_made_from_the_script_alone(logged_in, db, monkeypat
     assert seen["image"] is None
     assert shot["image_prompt"] in seen["prompt"]
     assert shot["motion_prompt"] in seen["prompt"]
-    assert await balance(db, await _user_id(db)) == before - quote_for(JobKind.GENERATE_SHOT_CLIP)
+    assert await balance(db, await _user_id(db)) == before - quote_for_clip(clip.duration_sec)
 
 
 async def test_rewording_the_image_prompt_re_animates_a_clip_made_from_the_script(logged_in, db):

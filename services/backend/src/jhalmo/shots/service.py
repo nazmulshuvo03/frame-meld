@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 
-from jhalmo.credits.pricing import quote_for
+from jhalmo.credits.pricing import quote_for, quote_for_clip
 from jhalmo.credits.service import hold
 from jhalmo.jobs.service import JobDispatch, ensure_job
 from jhalmo.models.cast import Character, CharacterImage, CharacterImageKind
@@ -559,7 +559,7 @@ async def request_clip(
     )
 
     if dispatch.enqueued:
-        credits = quote_for(JobKind.GENERATE_SHOT_CLIP)
+        credits = quote_for_clip(shot.duration_sec)
         await hold(
             db,
             user_id=user_id,

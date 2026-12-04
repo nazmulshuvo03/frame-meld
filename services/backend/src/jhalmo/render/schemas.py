@@ -49,6 +49,8 @@ class FilmOut(BaseModel):
     #: blocking the deliverable.
     clips_ready: int
     clips_stale: int
+    #: Credits to animate every shot without a fresh clip (by the second).
+    animate_quote: int
     duration_sec: float
     music: MusicOut | None
     preview: RenderOut | None

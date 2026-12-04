@@ -62,7 +62,6 @@ export function FilmStage({
 }) {
   const { busy, job, balance, quotes } = studio;
   const musicCredits = quotes.generate_music;
-  const clipCredits = quotes.generate_shot_clip;
   const finalCredits = quotes.render_final;
 
   const undrawn = film.shot_count - film.stills_ready;
@@ -197,12 +196,12 @@ export function FilmStage({
             <Step
               num="03"
               title="Clips"
-              aside={`${clipCredits} credits a shot`}
+              aside="Priced by the second"
               lede="Each shot made into a real video clip, from its still if it has one and from the script alone if not. This is the expensive part, so watch the preview first and be happy with the pacing before you spend it."
               action={
                 toAnimate > 0 ? (
                   <QuoteButton
-                    credits={clipCredits * toAnimate}
+                    credits={film.animate_quote}
                     balance={balance}
                     busy={busy}
                     busyLabel="Animating…"
@@ -231,7 +230,7 @@ export function FilmStage({
                   <>
                     {" · "}
                     <span className="text-warn-foreground">
-                      {film.clips_stale} out of date since the still changed
+                      {film.clips_stale} out of date since the shot, a sheet or its line changed
                     </span>
                   </>
                 )}

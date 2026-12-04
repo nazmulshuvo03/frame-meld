@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 
-from jhalmo.credits.pricing import quote_for
+from jhalmo.credits.pricing import quote_for, quote_for_clip
 from jhalmo.credits.service import hold
 from jhalmo.jobs.service import JobDispatch, ensure_job
 from jhalmo.models.job import JobKind
@@ -89,6 +89,9 @@ class FilmView:
     #: credits to redo it.
     clips_ready: int
     clips_stale: int
+    #: What animating every shot without a fresh clip costs (spec 14.6),
+    #: the sum the Film page's one button charges.
+    animate_quote: int
     duration_sec: float
     music: AudioClip | None
     render: Render | None
@@ -186,6 +189,11 @@ async def get_film(db: DbSession, user_id: uuid.UUID, project_id: uuid.UUID) -> 
         stills_ready=sum(1 for shot in shots if shot.id in stills),
         clips_ready=sum(1 for shot in shots if shot.id in clips),
         clips_stale=sum(1 for clip in clips.values() if clip.state is ArtifactState.STALE),
+        animate_quote=sum(
+            quote_for_clip(shot.duration_sec)
+            for shot in shots
+            if shot.id not in clips or clips[shot.id].state is ArtifactState.STALE
+        ),
         duration_sec=film_duration(shots),
         music=await _music_clip(db, project_id),
         render=await _latest_render(db, project_id, RenderKind.PREVIEW),

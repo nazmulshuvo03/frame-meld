@@ -43,7 +43,6 @@ const FALLBACK_QUOTES: Record<string, number> = {
   generate_shot_image: 12,
   generate_speech: 2,
   generate_music: 24,
-  generate_shot_clip: 80,
   render_final: 60,
   expand_story: 5,
 };

@@ -1,9 +1,12 @@
+import math
+from decimal import Decimal
+
 from jhalmo.models.job import JobKind
 
 #: Bump when any price below changes. Stored on nothing yet; M6's purchase
 #: flow will want it on the ledger row so an old charge can be explained
 #: against the table that produced it.
-PRICING_VERSION = 1
+PRICING_VERSION = 2
 
 #: Retail credits per action. 1 credit = $0.01 (spec section 4.3).
 #:
@@ -30,10 +33,9 @@ PRICING_VERSION = 1
 #: ACE-Step ~$0.008 (spec sections 6 and 6.3); 24 credits is the same ~3x
 #: markup the image actions carry, taken against the dearer of the two.
 #:
-#: generate_shot_clip: the one expensive action in this product. Spec
-#: section 7 puts the clips at $6.00 of a $6.90 film and implies $25-30
-#: retail, i.e. 2,500-3,000 credits; 30 x 80 = 2,400 of that, and the
-#: M3-M5 actions on a 30-shot, 5-character film come to ~514.
+#: generate_shot_clip is deliberately absent: since M7 a clip is priced by
+#: the second (spec 14.6), see quote_for_clip. Leaving a flat entry here
+#: would let a call site that forgot the shot's length charge the old 80.
 #: render_final: section 7's $0.20 of render compute at the same ~3x
 #: markup the image actions carry. Unlike a Preview it is charged,
 #: because it is the deliverable rather than the gate in front of it.
@@ -53,7 +55,6 @@ QUOTES: dict[JobKind, int] = {
     JobKind.GENERATE_SHOT_IMAGE: 12,
     JobKind.GENERATE_SPEECH: 2,
     JobKind.GENERATE_MUSIC: 24,
-    JobKind.GENERATE_SHOT_CLIP: 80,
     JobKind.RENDER_FINAL: 60,
     JobKind.EXPAND_STORY: 5,
 }
@@ -68,3 +69,16 @@ def quote_for(kind: JobKind) -> int:
     no reason. Neither is better than failing at the call site.
     """
     return QUOTES[kind]
+
+
+#: Spec 14.6: a performed clip costs 30 credits ($0.30) a second. The
+#: reference-to-video models bill by the second, so a flat price would
+#: overcharge a 3 s insert and undercharge an 8 s speech.
+CLIP_CREDITS_PER_SECOND = 30
+
+
+def quote_for_clip(duration_sec: Decimal) -> int:
+    """What animating a shot of this length costs, rounded up to a whole
+    credit. Decimal all the way: 6.1 * 30 must be 183, not 183.00000000000003
+    rounded up to 184."""
+    return math.ceil(duration_sec * CLIP_CREDITS_PER_SECOND)

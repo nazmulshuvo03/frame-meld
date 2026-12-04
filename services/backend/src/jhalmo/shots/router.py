@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 
 from jhalmo.auth.deps import CurrentUser
+from jhalmo.credits.pricing import quote_for_clip
 from jhalmo.credits.service import InsufficientCredits
 from jhalmo.db import get_session
 from jhalmo.jobs.queue import Queue, get_queue
@@ -74,6 +75,7 @@ def _as_media(item: service.ShotMedia) -> ShotMediaOut:
         still=ShotImageOut.model_validate(item.still) if item.still is not None else None,
         audio=AudioClipOut.model_validate(item.audio) if item.audio is not None else None,
         clip=ShotClipOut.model_validate(item.clip) if item.clip is not None else None,
+        clip_quote=quote_for_clip(item.shot.duration_sec),
     )
 
 

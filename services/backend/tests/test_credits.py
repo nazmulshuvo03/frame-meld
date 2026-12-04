@@ -214,8 +214,8 @@ def test_every_billable_job_kind_has_a_price():
         JobKind.GENERATE_SHOT_IMAGE,
         JobKind.GENERATE_SPEECH,
         JobKind.GENERATE_MUSIC,
-        JobKind.GENERATE_SHOT_CLIP,
         JobKind.RENDER_FINAL,
+        JobKind.EXPAND_STORY,
     ):
         assert quote_for(kind) > 0
         assert kind in QUOTES
@@ -230,3 +230,21 @@ def test_an_unpriced_kind_raises_rather_than_defaulting_to_free():
     """
     with pytest.raises(KeyError):
         quote_for(JobKind.RENDER_PREVIEW)
+
+
+@pytest.mark.parametrize(("seconds", "credits"), [("4.0", 120), ("6.1", 183), ("8.0", 240)])
+def test_clip_quote_is_30_per_second_rounded_up(seconds, credits):
+    """Spec 14.6: a performed clip is priced by the second, rounded up to a
+    whole credit."""
+    from decimal import Decimal
+
+    from jhalmo.credits.pricing import quote_for_clip
+
+    assert quote_for_clip(Decimal(seconds)) == credits
+
+
+def test_quote_for_generate_shot_clip_raises():
+    """Deliberate: no flat clip price exists any more, so a call site that
+    forgot the per-second quote fails loudly instead of charging 80."""
+    with pytest.raises(KeyError):
+        quote_for(JobKind.GENERATE_SHOT_CLIP)

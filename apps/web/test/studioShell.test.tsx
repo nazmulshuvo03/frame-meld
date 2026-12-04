@@ -70,6 +70,7 @@ describe("StudioShell", () => {
       stills_ready: 4,
       clips_ready: 0,
       clips_stale: 0,
+      animate_quote: 0,
       duration_sec: 16,
       music: null,
       preview: null,

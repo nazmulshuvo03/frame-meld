@@ -70,6 +70,9 @@ class ShotMediaOut(ShotOut):
     still: ShotImageOut | None
     audio: AudioClipOut | None
     clip: ShotClipOut | None
+    #: What animating this shot costs now (spec 14.6: by the second). Shown
+    #: before the click, like every other quote.
+    clip_quote: int
 
 
 class ShotsOut(BaseModel):

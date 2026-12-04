@@ -143,7 +143,7 @@ export function StudioShell({ id, children }: { id: string; children: ReactNode 
       : [
           { label: `Draw ${plural(undrawn, "still")}`, credits: undrawn * quote("generate_shot_image") },
           { label: `Voice ${plural(unvoiced, "shot")}`, credits: unvoiced * quote("generate_speech") },
-          { label: `Animate ${plural(toAnimate, "clip")}`, credits: toAnimate * quote("generate_shot_clip") },
+          { label: `Animate ${plural(toAnimate, "clip")}`, credits: film.animate_quote },
           { label: "Final render", credits: rendered ? 0 : quote("render_final") },
         ].filter((row) => row.credits > 0);
 

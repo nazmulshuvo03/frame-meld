@@ -12,7 +12,7 @@ function studio(overrides: Partial<Studio> = {}): Studio {
   return {
     id: "project-1",
     balance: 500,
-    quotes: { generate_music: 24, generate_shot_clip: 80, render_final: 60 },
+    quotes: { generate_music: 24, render_final: 60 },
     busy: false,
     job: null,
     remaining: 0,
@@ -28,6 +28,7 @@ function film(overrides: Partial<FilmView> = {}): FilmView {
     stills_ready: 4,
     clips_ready: 0,
     clips_stale: 0,
+    animate_quote: 480,
     duration_sec: 16,
     music: null,
     preview: null,
@@ -101,7 +102,7 @@ describe("FilmStage", () => {
   });
 
   it("prices the score from the served table, not from its own fallback", () => {
-    show(film(), { quotes: { generate_music: 31, generate_shot_clip: 80, render_final: 60 } });
+    show(film(), { quotes: { generate_music: 31, render_final: 60 } });
     expect(screen.getByRole("button", { name: /31 credits/ })).toBeInTheDocument();
   });
 
@@ -160,18 +161,18 @@ describe("FilmStage", () => {
   });
 
   it("quotes the whole animation run on the button face", () => {
-    // 4 shots, none animated, 80 credits each — the price of the action
-    // before the click, like every other batch button here.
-    show(film({ shot_count: 4, stills_ready: 4, clips_ready: 0 }));
+    // 4 shots, none animated, priced by the second on the server — the
+    // price of the action before the click, like every other batch button.
+    show(film({ shot_count: 4, stills_ready: 4, clips_ready: 0, animate_quote: 470 }));
     expect(
-      screen.getByRole("button", { name: /Animate the 4 remaining · 320 credits/ }),
+      screen.getByRole("button", { name: /Animate the 4 remaining · 470 credits/ }),
     ).toBeInTheDocument();
   });
 
   it("counts a stale clip as needing re-animating, not as missing", () => {
     show(film({ shot_count: 4, stills_ready: 4, clips_ready: 4, clips_stale: 2 }));
-    expect(screen.getByText(/2 out of date since the still changed/)).toBeInTheDocument();
-    // Still renderable: whether to pay 160 credits to redo them is the
+    expect(screen.getByText(/2 out of date since the shot, a sheet or its line changed/)).toBeInTheDocument();
+    // Still renderable: whether to pay to redo them is the
     // user's call, not a block (M6-D2's reasoning, one artifact along).
     expect(screen.getByRole("button", { name: /Render the film/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: /Re-animate 2/ })).toBeInTheDocument();

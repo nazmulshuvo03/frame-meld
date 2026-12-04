@@ -314,3 +314,31 @@ async def test_a_blocked_line_is_refused_even_with_a_still(logged_in, db, monkey
     assert response.status_code == 422
     assert seen and shot["motion_prompt"] in seen[0]
     assert await balance(db, await _user_id(db)) == before
+
+
+async def test_clip_hold_matches_quote_for_shot_duration(logged_in, db, monkeypatch):
+    """Spec 14.6: the hold is the per-second quote shown on the shot."""
+    from decimal import Decimal
+
+    from jhalmo.credits.pricing import quote_for_clip
+
+    project_id, _provider = await _setup(logged_in, db, monkeypatch)
+    shot = next(s for s in await _shots(logged_in, project_id) if s["character_ids"])
+    assert shot["clip_quote"] == quote_for_clip(Decimal(shot["duration_sec"]))
+    before = await balance(db, await _user_id(db))
+
+    started = await logged_in.post(f"/projects/{project_id}/shots/{shot['id']}/clip")
+
+    assert started.status_code == 202
+    assert await balance(db, await _user_id(db)) == before - shot["clip_quote"]
+
+
+async def test_the_film_quotes_every_unanimated_shot_by_the_second(logged_in, db, monkeypatch):
+    project_id, _provider = await _setup(logged_in, db, monkeypatch)
+    shots = await _shots(logged_in, project_id)
+    film = (await logged_in.get(f"/projects/{project_id}/film")).json()
+    assert film["animate_quote"] == sum(s["clip_quote"] for s in shots)
+
+    await _animate(logged_in, db, project_id, shots[0]["id"])
+    film = (await logged_in.get(f"/projects/{project_id}/film")).json()
+    assert film["animate_quote"] == sum(s["clip_quote"] for s in shots[1:])

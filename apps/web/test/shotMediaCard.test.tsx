@@ -23,6 +23,7 @@ function shot(overrides: Partial<ShotMedia> = {}): ShotMedia {
     still: null,
     audio: null,
     clip: null,
+    clip_quote: 120,
     ...overrides,
   };
 }
