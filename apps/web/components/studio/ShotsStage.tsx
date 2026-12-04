@@ -126,6 +126,7 @@ export function ShotsStage({ studio, shots }: { studio: Studio; shots: ShotsView
               busy={busy}
               onGenerateStill={(target) => studio.drawStill(target.id)}
               onGenerateSpeech={(target) => studio.recordSpeech(target.id)}
+              onGenerateClip={(target) => studio.animateShots([target.id])}
             />
           ))}
         </ol>

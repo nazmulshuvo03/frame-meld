@@ -160,6 +160,10 @@ async def test_on_screen_line_is_sent_as_audio(logged_in, db, monkeypatch):
     asset = (await db.execute(select(Asset).where(Asset.id == line.asset_id))).scalar_one()
     assert provider.calls[0]["audio"] == await get_storage().get(key=asset.storage_key)
     assert (await _clip(db, shot["id"])).params["has_speech"] is True
+    shown = next(s for s in await _shots(logged_in, project_id) if s["id"] == shot["id"])["clip"]
+    assert shown["has_speech"] is True
+    assert shown["audio_mode"] == "driven"
+    assert "params" not in shown
 
 
 async def test_on_screen_shot_without_recorded_line_is_409_and_holds_nothing(

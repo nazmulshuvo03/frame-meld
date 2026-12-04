@@ -355,6 +355,11 @@ export type ShotClip = {
   duration_sec: string | null;
   credits_spent: number;
   updated_at: string;
+  /** The clip's own soundtrack speaks the shot's line (M7). */
+  has_speech: boolean;
+  /** How the provider voiced it: "driven" by our recording, "native" (its
+   *  own voice) or "none". Null for clips made before M7. */
+  audio_mode: string | null;
 };
 
 export type ShotMedia = Shot & {

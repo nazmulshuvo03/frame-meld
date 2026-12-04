@@ -35,7 +35,21 @@ const base = {
   busy: false,
   onGenerateStill: vi.fn(),
   onGenerateSpeech: vi.fn(),
+  onGenerateClip: vi.fn(),
 };
+
+const clip = (overrides: Partial<NonNullable<ShotMedia["clip"]>> = {}) => ({
+  id: "c",
+  state: "fresh",
+  asset_id: "clip-asset",
+  source_image_id: null,
+  duration_sec: "4.00",
+  credits_spent: 120,
+  updated_at: "2026-12-05T00:00:00Z",
+  has_speech: false,
+  audio_mode: "driven",
+  ...overrides,
+});
 
 describe("ShotMediaCard", () => {
   it("names who is in the frame", () => {
@@ -135,5 +149,60 @@ describe("ShotMediaCard", () => {
     fireEvent.click(screen.getByRole("button", { name: /Generate still/ }));
 
     expect(onGenerateStill).toHaveBeenCalledWith(subject);
+  });
+
+  it("shows the sheets the clip will be made from", () => {
+    render(
+      <ShotMediaCard
+        {...base}
+        shot={shot({ character_ids: ["a", "b"], character_names: ["Elena", "Marcus"] })}
+      />,
+    );
+    const from = screen.getByRole("list", { name: /clip is made from/i });
+    expect(from).toHaveTextContent("Elena");
+    expect(from).toHaveTextContent("Marcus");
+    expect(screen.getByRole("button", { name: /Generate clip/ })).toHaveTextContent("120 credits");
+  });
+
+  it('disables generate with "Record the line first" when an on-screen line has no audio', () => {
+    render(
+      <ShotMediaCard
+        {...base}
+        shot={shot({ dialogue_kind: "on_screen", speech_text: "Hello there." })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Record the line first/ })).toBeDisabled();
+  });
+
+  it("plays clip with sound when has_speech", () => {
+    const { container } = render(
+      <ShotMediaCard {...base} shot={shot({ clip: clip({ has_speech: true }) })} />,
+    );
+    expect(container.querySelector("video")!.muted).toBe(false);
+  });
+
+  it("plays a clip without the line muted", () => {
+    const { container } = render(<ShotMediaCard {...base} shot={shot({ clip: clip() })} />);
+    expect(container.querySelector("video")!.muted).toBe(true);
+  });
+
+  it("warns that the voice is the model's own when audio_mode is native", () => {
+    render(
+      <ShotMediaCard
+        {...base}
+        shot={shot({ clip: clip({ has_speech: true, audio_mode: "native" }) })}
+      />,
+    );
+    expect(screen.getByText(/voice is the model's own/i)).toBeInTheDocument();
+  });
+
+  it("asks for the clip when clicked", () => {
+    const onGenerateClip = vi.fn();
+    const subject = shot();
+    render(<ShotMediaCard {...base} shot={subject} onGenerateClip={onGenerateClip} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Generate clip/ }));
+
+    expect(onGenerateClip).toHaveBeenCalledWith(subject);
   });
 });

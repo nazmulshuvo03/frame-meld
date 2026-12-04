@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from jhalmo.models.shots import AudioKind
 from jhalmo.script.schemas import ShotOut
@@ -52,6 +52,19 @@ class ShotClipOut(BaseModel):
     duration_sec: Decimal | None
     credits_spent: int
     updated_at: datetime
+    params: dict = Field(default_factory=dict, exclude=True)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def has_speech(self) -> bool:
+        """The clip's own soundtrack speaks the line (M7), so it plays with sound."""
+        return bool(self.params.get("has_speech"))
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def audio_mode(self) -> str | None:
+        """How the provider voiced it; null for a clip made before M7."""
+        return self.params.get("audio_mode")
 
 
 class ShotMediaOut(ShotOut):

@@ -31,6 +31,7 @@ export function ShotMediaCard({
   busy,
   onGenerateStill,
   onGenerateSpeech,
+  onGenerateClip,
 }: {
   shot: ShotMedia;
   stillCredits: number;
@@ -39,6 +40,7 @@ export function ShotMediaCard({
   busy: boolean;
   onGenerateStill: (shot: ShotMedia) => void;
   onGenerateSpeech: (shot: ShotMedia) => void;
+  onGenerateClip: (shot: ShotMedia) => void;
 }) {
   // Nothing on this card is editable, so unlike ShotCard and CharacterCard
   // it owns no state at all and reads everything from the prop. The text
@@ -48,6 +50,11 @@ export function ShotMediaCard({
   const drawing = still?.state === "generating";
   const recording = audio?.state === "generating";
   const hasLine = speakable(shot);
+  const animating = clip?.state === "generating";
+  // An on-screen line is performed to its recording (M7), so the clip
+  // waits for a current one; the API would refuse it with a 409 anyway.
+  const needsLine =
+    hasLine && shot.dialogue_kind === "on_screen" && !(audio?.asset_id && audio.state === "fresh");
   const number = String(shot.order_index + 1).padStart(2, "0");
 
   return (
@@ -114,6 +121,41 @@ export function ShotMediaCard({
           </div>
         )}
 
+        <div className="flex flex-col gap-1.5 text-[13px]">
+          {clip?.asset_id && (
+            <video
+              key={clip.asset_id}
+              src={assetUrl(clip.asset_id)}
+              controls
+              // Silent unless the clip speaks the line itself (M7).
+              muted={!clip.has_speech}
+              className="aspect-video w-full bg-black object-contain"
+              aria-label={`Clip for shot ${shot.order_index + 1}`}
+            />
+          )}
+          {clip?.state === "stale" && <StaleBadge className="self-start" />}
+          {clip?.has_speech && clip.audio_mode === "native" && (
+            <p className="text-xs text-warn-foreground">
+              The voice is the model&apos;s own, not your recorded line.
+            </p>
+          )}
+          {shot.character_names.length > 0 && (
+            <ul aria-label="The clip is made from" className="flex flex-wrap gap-1.5">
+              {shot.character_names.map((name, index) => (
+                <li key={shot.character_ids[index] ?? name} className="flex items-center gap-1">
+                  <span
+                    aria-hidden
+                    className="grid size-5 place-items-center border border-subtle bg-panel text-[10px] font-semibold"
+                  >
+                    {name.slice(0, 1)}
+                  </span>
+                  <span className="text-xs text-muted">{name}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
         <div className="mt-auto flex gap-3.5 text-xs text-muted">
           <Made label="Still" made={Boolean(still?.asset_id)} />
           {hasLine && <Made label="Audio" made={Boolean(audio?.asset_id)} />}
@@ -141,6 +183,18 @@ export function ShotMediaCard({
           busyLabel={drawing ? "Drawing…" : "Queued…"}
           label={still?.asset_id ? "Redraw still" : "Generate still"}
           onClick={() => onGenerateStill(shot)}
+        />
+        <QuoteButton
+          flush
+          credits={shot.clip_quote}
+          balance={balance}
+          busy={busy || animating}
+          disabled={needsLine}
+          busyLabel={animating ? "Animating…" : "Queued…"}
+          label={
+            needsLine ? "Record the line first" : clip?.asset_id ? "Re-animate" : "Generate clip"
+          }
+          onClick={() => onGenerateClip(shot)}
         />
       </div>
     </li>
