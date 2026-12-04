@@ -19,6 +19,15 @@ The user is in control at every stage. AI drafts, the human approves.
 
 **Target output:** 1–3 minutes, 10–30 shots per film.
 
+> **Direction change (2026-12-05, M7).** The film is no longer animated stills under a
+> voice-over. Each shot is a real video of the **cast performing it**: the characters act
+> and speak their own lines, lip-synced, and look the same in every shot. The user may
+> also start from a short premise and have AI write the full story. The pipeline stays
+> Story → Script → Cast → Shots → Film; what changes is what a clip is made from — the
+> shot's text, the reference sheets of every character in it, and the speaker's voice
+> line. See **section 14**, which overrides sections 1, 4.2, 8, 10 and 11 where they
+> disagree, and the M7 plan in `docs/superpowers/plans/2026-12-05-m7-performed-scenes.md`.
+
 ---
 
 ## 2. Core concept: the Meld
@@ -673,6 +682,18 @@ download.
 > problem rather than a rewrite. See each milestone's decision record for what is verified
 > and what is not.
 
+### M7 — Performed scenes (added 2026-12-05)
+The cast performs the script: every clip is generated from the shot's text plus the
+reference sheets of the characters in it, and on-screen dialogue is spoken in the
+character's own voice, lip-synced. Optional story expansion from a short premise. Shots
+up to 8 s. The Final carries each clip's own sound. Full design in section 14; tasks in
+`docs/superpowers/plans/2026-12-05-m7-performed-scenes.md`.
+**Done when:** a two-character, six-shot Meld, started from a three-sentence premise,
+renders a Final in which both characters are recognisably the same person in every shot
+they appear in, and every on-screen line is spoken by its character, in that character's
+voice, with moving lips — on the local stack for $0, then once on the production stack.
+**AI spend:** $0 locally; ~$5 for one six-shot production run.
+
 ---
 
 ## 10. Out of scope for v1
@@ -682,7 +703,7 @@ Designed around, deliberately not built:
 | Deferred | Why it is safe to defer |
 |---|---|
 | **Stripe checkout** | The hard part is the ledger and metering (M3). Grant credits manually until M6 works; checkout is a ~2-day addition. |
-| **Lip-sync** | Its own pipeline step. `dialogue_kind` already exists to route around it. |
+| ~~**Lip-sync**~~ | **No longer deferred — M7 brings it in scope (section 14).** Done by the video model itself, from the speaker's voice line, not as a separate post-pass. |
 | **Burned-in captions** | Remotion handles this well once the audio timeline exists; a modest later add. |
 | **Per-character LoRA training** | A whole training subsystem. Reference conditioning ships first; a `training_kind` on `characters` can be added without schema surgery. |
 | **Collaboration / sharing** | No multi-user Melds in v1. |
@@ -695,8 +716,10 @@ Designed around, deliberately not built:
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| **Lip-sync absent** | high (perceived quality) | Script strategy biases to narration and reaction shots. Revisit after M6 with real output. |
-| **Character drift between clips** | high | Stills are approved before any clip is generated, and each clip is conditioned on its approved still — so drift is bounded to within a single 5 s clip. |
+| **Lip-sync absent** | high (perceived quality) | ~~Script strategy biases to narration and reaction shots.~~ M7: audio-driven video models speak the line (section 14.3). |
+| **Character drift between clips** | high | Stills are approved before any clip is generated, and each clip is conditioned on its approved still — so drift is bounded to within a single 5 s clip. M7 adds the character sheets themselves as references on every clip, so identity is held through the clip, not only at its first frame. |
+| **Voice drift between clips** (M7) | high | Models that invent speech from the prompt pick a new voice every call. M7 always generates the line first, in the character's fixed `voice_id`, and passes that audio in (section 14.3). |
+| **Per-film cost triples** (M7) | high | Performed 8 s clips cost ~$0.80 each on Seedance 2.0 vs ~$0.20 for a 5 s I2V clip. Per-second pricing (section 14.6); Preview stays free; local stack for every iteration. |
 | **Video model price volatility** | medium | Adapter boundary plus an Apache-2.0 default whose weights can be self-hosted if hosted prices rise. |
 | **Free LLM tiers disappearing** | medium | Adapter boundary; paid fallback configured from day one. |
 | **Three runtimes is real ops cost** | medium | The render service is stateless with a two-endpoint contract; the scene spec is versioned. |
@@ -744,3 +767,99 @@ each provider is wired up.
 - [Best open-source AI music models](https://boppy.me/blog/best-open-source-ai-music-models)
 - [OpenRouter free models list](https://costgoat.com/pricing/openrouter-free-models)
 - Claude model IDs and pricing: from the bundled `claude-api` skill reference (cached 2026-06-24)
+
+---
+
+## 14. Amendment — the cast performs the script (2026-12-05, M7)
+
+**Why.** Text-to-video tools produce one good clip, but over a long story the scenes come
+out wrong and the characters change from shot to shot. M1–M6 fixed the *story* half of
+that (a script the user approves, a cast with locked sheets) but delivered the film as
+animated stills under a voice-over, because spec section 8 assumed no video model could
+take character references or sync lips. That assumption is now false. M7 keeps every
+stage and changes what a clip is made from.
+
+Where this section disagrees with sections 1, 4.2, 8, 10 or 11, this section wins.
+
+### 14.1 The pipeline after M7
+
+| # | Stage | What changes |
+|---|---|---|
+| 1 | **Story** | New, optional: **"Write the full story"** expands a short premise into full prose (`expand_story` job). The premise is kept in `stories.premise` so the user's own words are never overwritten. |
+| 2 | **Script** | The script prompt now **prefers on-screen dialogue** and staged action over narration. Each shot still has one speaker at most (shot / reverse-shot); `motion_prompt` becomes the shot's *action* — what the characters do. Shots may run to **8 s**. |
+| 3 | **Cast** | Unchanged: one canonical sheet and one `voice_id` per character. Both are now inputs to every clip that character is in. |
+| 4 | **Shots** | Speech per shot as before — it is now the **driving audio** of an on-screen line, not a voice-over. The still is **optional**: when present it is the clip's first frame; when absent the clip is made from text + references alone. |
+| 5 | **Film** | Each clip is a performed scene: **text + every in-shot character's sheet + (for on-screen dialogue) the speaker's voice line → video with lip-synced speech**. The Final plays each clip's own sound; narration and music lie on top. Preview (stills + audio, free) stays as a storyboard. |
+
+### 14.2 What a clip is made from
+
+```
+prompt      = scene heading/location + shot action (motion_prompt) + the quoted line and who says it
+refs        = canonical sheet of every character in shot_characters, in the M4 sheet order
+first_frame = the approved still, if one exists (optional)
+audio       = the shot's dialogue AudioClip, only when dialogue_kind = on_screen
+```
+
+All four are parents of the clip's `input_hash` (section 4.1): redrawing a sheet,
+re-recording a line, or rewording the action makes the clip stale. A shot with an
+on-screen line refuses to animate until its line is recorded, and a shot with a
+character who has no sheet refuses, the same as a still does (M4-D6).
+
+### 14.3 Voice consistency
+
+A model that invents speech from the prompt picks a new voice on every call, so the same
+character sounds different in every shot. M7 therefore **always** records the line first
+in the character's fixed `voice_id` (Kokoro locally, Gemini TTS in production) and hands
+that audio to the video model. Every video adapter declares one of three audio modes:
+
+| `audio_mode` | Meaning | Final render |
+|---|---|---|
+| `driven` | Takes our audio and lip-syncs to it; the clip's soundtrack *is* our line | play clip audio, do not lay the line again |
+| `native` | Generates its own speech from the quoted line; voice is the model's | play clip audio; voice drift is accepted and shown to the user |
+| `none` | Silent output | mute clip, lay our line over it (M6 behaviour) |
+
+### 14.4 Models
+
+**Production (hosted, per-second billing)** — all accept text + several character
+reference images; verified as available on 2026-12-05, prices from third-party hosts and
+to be re-checked when the adapter is built:
+
+| Model | References | Audio | Price | Role |
+|---|---|---|---|---|
+| **Seedance 2.0** (ByteDance) | up to 9 images, 3 videos; start/end frame | reference audio in; native audio out | ~$0.08–0.10/s | **Default.** The only one that takes sheets, first frame *and* our voice line in one call |
+| **Kling O3** | "Elements" (front + side views per character) + scene images | native | ~$0.14/s with audio | First fallback |
+| **Wan 2.6 / 2.7 R2V** (Alibaba) | up to 5 images/videos, mapped to "character1…" in order | native | per second | Second fallback; Apache-2.0 lineage |
+| **Veo 3.1** (Google) | 1–3 reference images | `native` only — voice not controllable | ~$0.15–0.40/s | Existing adapter extended; not the Lite model (check that Lite takes references before relying on it) |
+| Happy Horse 1.0 | up to 9 images | — | — | Noted, not planned |
+
+Reached through **one gateway adapter** (Vercel AI Gateway, which lists Seedance 2.0,
+Kling, Wan and Veo under one reference-to-video API) so switching model is a
+`VIDEO_MODEL` change, not a new adapter. Veo keeps its direct adapter.
+
+**Local development (free, RTX 3060 12 GB, via ComfyUI + ComfyUI-WanVideoWrapper)**:
+
+| Model | Inputs | Used for | Expectation |
+|---|---|---|---|
+| **HuMo 1.7B** (ByteDance) | text + character image + **audio** | shots with on-screen dialogue (`driven`) | 480p, several minutes per clip, ~4 s max |
+| **Phantom-Wan 1.3B** (ByteDance) | text + up to 4 subject images | shots without dialogue | 480p, ~5 s max |
+| Wan 2.1 VACE 1.3B | text + reference images | fallback for Phantom | 480p |
+| InfiniteTalk / MultiTalk | image + several audio tracks | two characters talking in one shot | too heavy for 12 GB; noted only |
+
+The 14B variants (Phantom ~70 GB VRAM recommended) do not fit the dev GPU. Licences:
+check each checkpoint's licence before any of these is used in production; they are
+chosen for development only.
+
+### 14.5 Shot length
+
+The cap moves from 5.0 s to **8.0 s** (`ck_shots_duration_sec`, `MAX_SHOT_SECONDS`, the
+script schema). Veo takes 4/6/8 s, Seedance up to 15 s, Kling 5/10 s. Local models top
+out at ~4–5 s; their clips are shorter than the shot and the render holds the last frame.
+That is a development-only ceiling.
+
+### 14.6 Cost
+
+A performed clip is priced **per second**, not flat: **30 credits/s** (≈3× Seedance's
+~$0.10/s). A 30-shot film of ~6 s shots ≈ 5,400 credits ≈ $54 retail, against ≈ $18 of
+provider cost. Section 7's $6.90 film no longer holds; Stripe (section 10) is now a
+prerequisite for anyone finishing a film. `expand_story` is priced like
+`generate_characters` (5 credits).

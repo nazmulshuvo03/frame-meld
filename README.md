@@ -11,6 +11,13 @@ Story → Script → Cast → Shots → Film.
 
 ## Status
 
+> **Next: M7 — the cast performs the script** (planned 2026-12-05). Every clip will be
+> generated from the shot's text, the sheets of the characters in it, and the speaker's
+> recorded line, so characters look and sound the same in every shot and speak on
+> camera, lip-synced. Seedance 2.0 in production, HuMo 1.7B + Phantom-Wan 1.3B locally.
+> See spec section 14 and [the M7 plan](docs/superpowers/plans/2026-12-05-m7-performed-scenes.md).
+> Everything below describes M1–M6 as built.
+
 **M6 (Film) complete — every milestone in the spec is implemented.** A story
 becomes a script, a cast, character sheets, one still and one audio clip per
 shot, an animated-stills Preview you can watch for free, a clip per shot, and

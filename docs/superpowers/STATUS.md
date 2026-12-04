@@ -10,6 +10,28 @@ reasoning behind anything below that looks odd.
 
 ---
 
+## Direction change — 2026-12-05: M7, the cast performs the script
+
+The product goal moved. A film of animated stills under a voice-over is no longer
+the deliverable. Each shot must be a real video of the characters acting and
+speaking their own lines, lip-synced, looking and sounding the same in every shot,
+optionally starting from a short premise that AI expands into the full story.
+
+- Design: spec **section 14** (overrides sections 1, 4.2, 8, 10, 11 where they disagree).
+- Tasks: [`plans/2026-12-05-m7-performed-scenes.md`](plans/2026-12-05-m7-performed-scenes.md).
+- Models: **Seedance 2.0** (production default, via a gateway; Kling O3 and Wan 2.7 R2V
+  as fallbacks, Veo 3.1 with reference images) and, locally on the RTX 3060,
+  **HuMo 1.7B** for dialogue shots and **Phantom-Wan 1.3B** for the rest, through ComfyUI.
+- Cost: clips move to 30 credits a second; a film is now ~$18 of provider cost, so
+  Stripe (item 2 below) becomes a prerequisite for finishing one.
+
+M7 comes **before** everything in "What is left" below. Item 1's step 4 (a real Veo
+run of the old image-to-video path) is superseded by M7 Task 9.
+
+The rest of this note is unchanged from 2026-09-19.
+
+---
+
 ## The short version
 
 All six milestones in the design spec are implemented, plus four gaps the
