@@ -97,6 +97,10 @@ class VeoVideoProvider:
     """
 
     name = "veo"
+    #: Veo 3 writes its own soundtrack, voicing the quoted line itself.
+    audio_mode = "native"
+    #: `referenceImages` takes up to three (wired in M7 Task 9).
+    max_refs = 3
 
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
         if not settings.gemini_api_key:
@@ -251,11 +255,17 @@ class VeoVideoProvider:
     async def animate(
         self,
         *,
-        image: bytes | None,
-        motion_prompt: str,
+        prompt: str,
+        refs: list[bytes],
+        first_frame: bytes | None,
+        audio: bytes | None,
         duration_sec: float,
         params: dict[str, Any],
     ) -> ProviderResult:
+        # `refs` is ignored until Task 9 probes referenceImages; `audio` is
+        # never sent, because a native model voices the line itself.
+        image = first_frame
+        motion_prompt = prompt
         if image is not None and not image:
             # Matches the stub's refusal: a real model handed no image would
             # refuse or bill for a generation from nothing, and refusing

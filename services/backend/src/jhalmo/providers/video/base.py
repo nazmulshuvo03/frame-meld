@@ -1,35 +1,44 @@
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from jhalmo.providers.base import ProviderResult
+
+#: Who voices an on-screen line (spec 14.3).
+#:  - "driven": the model takes our recorded WAV and moves the lips to it;
+#:    the clip's soundtrack is that WAV.
+#:  - "native": the model writes its own soundtrack from the quoted line in
+#:    the prompt; our WAV is not sent.
+#:  - "none": a silent clip; the Final lays our recorded line over it.
+AudioMode = Literal["driven", "native", "none"]
 
 
 class VideoProvider(Protocol):
     """Spec section 3.3's third adapter, and the expensive one.
 
-    `animate` takes an image and a description of how it should move --
-    never a description of what to draw. `image=None` is the exception: a
-    clip made from the script alone, where `motion_prompt` carries the whole
-    description of the frame as well as its movement. Image-to-video is the whole design
-    (spec section 4.2): a clip is conditioned on a still the user has
-    already approved, which is what bounds character drift to within a
-    single five-second shot rather than across a film.
+    Since M7 (spec 14.2) a clip is the cast performing its shot: `prompt`
+    carries the scene, the action and any quoted line with its speaker;
+    `refs` are the character sheets of everyone in the shot, so faces hold
+    across the film; `first_frame` is the approved still, if there is one;
+    `audio` is the speaker's recorded line, sent only to a `driven` model.
 
-    The image arrives as *bytes* rather than a URL. Every other adapter here
-    takes what it needs directly, the worker already holds the bytes to hash
-    them, and a URL would mean a provider's fetcher had to be able to reach
-    this deployment -- which is a network topology requirement hidden inside
-    a type signature. A hosted adapter that wants a URL can upload and get
-    one; that is its business, not the protocol's.
+    Everything arrives as *bytes* rather than URLs. The worker already holds
+    them to hash them, and a URL would mean a provider's fetcher had to reach
+    this deployment -- a network topology requirement hidden inside a type
+    signature. A hosted adapter that wants a URL can upload and get one.
     """
 
     name: str
     model: str
+    audio_mode: AudioMode
+    #: How many reference images the model accepts. The caller truncates.
+    max_refs: int
 
     async def animate(
         self,
         *,
-        image: bytes | None,
-        motion_prompt: str,
+        prompt: str,
+        refs: list[bytes],
+        first_frame: bytes | None,
+        audio: bytes | None,
         duration_sec: float,
         params: dict[str, Any],
     ) -> ProviderResult: ...

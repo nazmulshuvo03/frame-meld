@@ -1108,10 +1108,12 @@ async def run_generate_shot_clip(db: DbSession, job_id: uuid.UUID) -> JobOutcome
 
         motion = str(clip.params.get("motion_prompt", ""))
         result = await provider.animate(
-            image=image,
             # From the row, like the image: what the hold was priced against.
             # With no image the frame has to travel in the prompt.
-            motion_prompt=motion if image is not None else f"{scene_prompt}\n\n{motion}".strip(),
+            prompt=motion if image is not None else f"{scene_prompt}\n\n{motion}".strip(),
+            refs=[],
+            first_frame=image,
+            audio=None,
             duration_sec=float(clip.duration_sec or 0),
             params=clip.params,
         )

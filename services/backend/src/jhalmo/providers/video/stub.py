@@ -46,6 +46,10 @@ class StubVideoProvider:
     """
 
     name = "stub"
+    #: Like the local HuMo path it stands in for: our recorded line becomes
+    #: the clip's soundtrack, so the Final's one-voice rule is exercised.
+    audio_mode = "driven"
+    max_refs = 9
 
     def __init__(self) -> None:
         self.model = settings.video_model
@@ -68,13 +72,21 @@ class StubVideoProvider:
             ) from exc
         return imageio_ffmpeg.get_ffmpeg_exe()
 
-    def _encode(self, colour: str, duration_sec: float) -> bytes:
+    def _encode(self, colour: str, duration_sec: float, audio: bytes | None) -> bytes:
         # To a file rather than to stdout: a normal MP4 needs a seekable
         # output to write its index at the end, and the fragmented variant
         # stdout forces is a format some decoders handle worse for no gain
         # here.
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "clip.mp4"
+            # The driving line, muxed in as AAC. No -shortest: a line
+            # shorter than its shot must not shorten the shot, and -t caps
+            # a longer one at the shot's length.
+            audio_args: list[str] = []
+            if audio is not None:
+                wav = Path(directory) / "line.wav"
+                wav.write_bytes(audio)
+                audio_args = ["-i", str(wav), "-c:a", "aac", "-t", f"{duration_sec:.2f}"]
             result = subprocess.run(
                 [
                     self._ffmpeg(),
@@ -85,6 +97,7 @@ class StubVideoProvider:
                     "lavfi",
                     "-i",
                     f"color=c={colour}:s={SIZE}:r={FPS}:d={duration_sec:.2f}",
+                    *audio_args,
                     "-c:v",
                     "libx264",
                     # ultrafast because nobody is judging this picture, and
@@ -113,34 +126,42 @@ class StubVideoProvider:
     async def animate(
         self,
         *,
-        image: bytes | None,
-        motion_prompt: str,
+        prompt: str,
+        refs: list[bytes],
+        first_frame: bytes | None,
+        audio: bytes | None,
         duration_sec: float,
         params: dict[str, Any],
     ) -> ProviderResult:
-        if image is not None and not image:
+        if first_frame is not None and not first_frame:
             # A real model handed no image would refuse or bill for a
             # generation from nothing. Refusing keeps the failure honest and
             # exercises the refund path.
             raise ProviderRefusedError("There is no still to animate.")
+        if len(refs) > self.max_refs:
+            # The caller truncates to max_refs; reaching this means it did not.
+            raise ProviderRefusedError(
+                f"This model takes at most {self.max_refs} reference images."
+            )
         if duration_sec <= 0 or duration_sec > MAX_SECONDS:
             raise ProviderRefusedError(
                 f"A clip has to be between 0 and {MAX_SECONDS:g} seconds long."
             )
 
-        # From the image's bytes *and* the motion prompt, because a real
-        # image-to-video model reads both: two shots sharing a prompt and
-        # holding different pictures must differ, and so must the same
-        # picture given different instructions. Keying on only one of them
-        # would make the other look like it had no effect -- and the
-        # staleness engine, which is downstream of these bytes, would then
-        # be silently wrong about work the user had paid to redo.
-        digest = hashlib.sha256((image or b"") + b"\x00" + motion_prompt.encode()).hexdigest()[:6]
+        # From the picture *and* the prompt, because a real model reads
+        # both: two shots sharing a prompt and holding different pictures
+        # must differ, and so must the same picture given different
+        # instructions. Keying on only one of them would make the other look
+        # like it had no effect -- and the staleness engine, downstream of
+        # these bytes, would then be silently wrong about work the user had
+        # paid to redo. The picture is the first frame, else the first ref.
+        picture = first_frame or (refs[0] if refs else b"")
+        digest = hashlib.sha256(picture + b"\x00" + prompt.encode()).hexdigest()[:6]
 
         # to_thread because this runs inside the arq worker's event loop and
         # ffmpeg is a blocking subprocess -- the same reason LocalDiskStorage
         # writes off-thread.
-        data = await asyncio.to_thread(self._encode, f"0x{digest}", duration_sec)
+        data = await asyncio.to_thread(self._encode, f"0x{digest}", duration_sec, audio)
 
         return ProviderResult(
             text=None,

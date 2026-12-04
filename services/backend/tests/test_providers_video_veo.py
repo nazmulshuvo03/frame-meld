@@ -95,7 +95,7 @@ async def test_a_successful_call_walks_submit_poll_download(monkeypatch):
     provider = _provider(_happy(polls_before_done=2), monkeypatch)
 
     result = await provider.animate(
-        image=_STILL, motion_prompt="slow push in", duration_sec=3.5, params={}
+        prompt="slow push in", refs=[], first_frame=_STILL, audio=None, duration_sec=3.5, params={}
     )
 
     assert result.bytes_ == _CLIP
@@ -110,8 +110,12 @@ async def test_the_cost_is_billed_on_the_tier_not_the_shot(monkeypatch):
     this product expensive enough to matter."""
     provider = _provider(_happy(), monkeypatch)
 
-    short = await provider.animate(image=_STILL, motion_prompt="x", duration_sec=4.0, params={})
-    over = await provider.animate(image=_STILL, motion_prompt="x", duration_sec=4.2, params={})
+    short = await provider.animate(
+        prompt="x", refs=[], first_frame=_STILL, audio=None, duration_sec=4.0, params={}
+    )
+    over = await provider.animate(
+        prompt="x", refs=[], first_frame=_STILL, audio=None, duration_sec=4.2, params={}
+    )
 
     assert short.cost_usd == Decimal("0.05") * 4
     assert over.cost_usd == Decimal("0.05") * 6
@@ -132,7 +136,7 @@ async def test_the_submit_carries_the_still_and_the_duration(monkeypatch):
         return httpx.Response(200, json=_done_body())
 
     await _provider(handler, monkeypatch).animate(
-        image=_STILL, motion_prompt="drift left", duration_sec=5.0, params={}
+        prompt="drift left", refs=[], first_frame=_STILL, audio=None, duration_sec=5.0, params={}
     )
 
     instance = seen["body"]["instances"][0]
@@ -153,7 +157,9 @@ async def test_no_still_is_refused_before_any_call(monkeypatch):
 
     provider = _provider(handler, monkeypatch)
     with pytest.raises(ProviderRefusedError):
-        await provider.animate(image=b"", motion_prompt="x", duration_sec=4.0, params={})
+        await provider.animate(
+            prompt="x", refs=[], first_frame=b"", audio=None, duration_sec=4.0, params={}
+        )
     assert called is False
 
 
@@ -181,7 +187,7 @@ async def test_an_operation_that_finishes_with_no_samples_is_a_refusal(monkeypat
 
     with pytest.raises(ProviderRefusedError) as caught:
         await _provider(handler, monkeypatch).animate(
-            image=_STILL, motion_prompt="x", duration_sec=4.0, params={}
+            prompt="x", refs=[], first_frame=_STILL, audio=None, duration_sec=4.0, params={}
         )
     assert "blocked by policy" in str(caught.value)
 
@@ -196,7 +202,7 @@ async def test_an_operation_error_is_terminal(monkeypatch):
 
     with pytest.raises(ProviderResponseError):
         await _provider(handler, monkeypatch).animate(
-            image=_STILL, motion_prompt="x", duration_sec=4.0, params={}
+            prompt="x", refs=[], first_frame=_STILL, audio=None, duration_sec=4.0, params={}
         )
 
 
@@ -204,19 +210,25 @@ async def test_an_operation_error_is_terminal(monkeypatch):
 async def test_retryable_statuses_on_submit_are_transport_errors(monkeypatch, status):
     provider = _provider(lambda request: httpx.Response(status, json={}), monkeypatch)
     with pytest.raises(ProviderTransportError):
-        await provider.animate(image=_STILL, motion_prompt="x", duration_sec=4.0, params={})
+        await provider.animate(
+            prompt="x", refs=[], first_frame=_STILL, audio=None, duration_sec=4.0, params={}
+        )
 
 
 async def test_a_400_on_submit_is_terminal(monkeypatch):
     provider = _provider(lambda request: httpx.Response(400, json={}), monkeypatch)
     with pytest.raises(ProviderResponseError):
-        await provider.animate(image=_STILL, motion_prompt="x", duration_sec=4.0, params={})
+        await provider.animate(
+            prompt="x", refs=[], first_frame=_STILL, audio=None, duration_sec=4.0, params={}
+        )
 
 
 async def test_a_submit_with_no_operation_name_is_an_error(monkeypatch):
     provider = _provider(lambda request: httpx.Response(200, json={}), monkeypatch)
     with pytest.raises(ProviderResponseError):
-        await provider.animate(image=_STILL, motion_prompt="x", duration_sec=4.0, params={})
+        await provider.animate(
+            prompt="x", refs=[], first_frame=_STILL, audio=None, duration_sec=4.0, params={}
+        )
 
 
 async def test_an_empty_download_is_an_error(monkeypatch):
@@ -230,14 +242,16 @@ async def test_an_empty_download_is_an_error(monkeypatch):
 
     with pytest.raises(ProviderResponseError):
         await _provider(handler, monkeypatch).animate(
-            image=_STILL, motion_prompt="x", duration_sec=4.0, params={}
+            prompt="x", refs=[], first_frame=_STILL, audio=None, duration_sec=4.0, params={}
         )
 
 
 async def test_no_error_path_quotes_the_api_key(monkeypatch):
     provider = _provider(lambda request: httpx.Response(400, json={"error": _KEY}), monkeypatch)
     with pytest.raises(ProviderResponseError) as caught:
-        await provider.animate(image=_STILL, motion_prompt="x", duration_sec=4.0, params={})
+        await provider.animate(
+            prompt="x", refs=[], first_frame=_STILL, audio=None, duration_sec=4.0, params={}
+        )
     assert _KEY not in str(caught.value)
 
 
@@ -288,8 +302,10 @@ async def test_live_video(monkeypatch):
     monkeypatch.setattr(settings, "video_model", _MODEL)
 
     result = await VeoVideoProvider().animate(
-        image=solid_png(1280, 720, (90, 120, 160)),
-        motion_prompt="slow push in, gentle drift",
+        prompt="slow push in, gentle drift",
+        refs=[],
+        first_frame=solid_png(1280, 720, (90, 120, 160)),
+        audio=None,
         duration_sec=3.5,
         params={},
     )
@@ -307,3 +323,9 @@ def test_a_request_with_no_image_sends_only_the_prompt():
     payload = VeoVideoProvider._request_payload(None, "a quiet harbour at dawn", 4)
     assert payload["instances"] == [{"prompt": "a quiet harbour at dawn"}]
     assert payload["parameters"] == {"durationSeconds": 4}
+
+
+def test_veo_declares_native_audio():
+    """Veo writes its own soundtrack, voices included (spec 14.3)."""
+    assert VeoVideoProvider.audio_mode == "native"
+    assert VeoVideoProvider.max_refs == 3

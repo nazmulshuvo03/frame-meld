@@ -76,10 +76,15 @@ async def test_a_clip_can_be_made_from_the_script_alone(logged_in, db, monkeypat
     class _Recording:
         name, model = "fake", "fake"
 
-        async def animate(self, *, image, motion_prompt, duration_sec, params):
-            seen.update(image=image, prompt=motion_prompt)
+        async def animate(self, *, prompt, refs, first_frame, audio, duration_sec, params):
+            seen.update(image=first_frame, prompt=prompt)
             return await StubVideoProvider().animate(
-                image=image, motion_prompt=motion_prompt, duration_sec=duration_sec, params=params
+                prompt=prompt,
+                refs=refs,
+                first_frame=first_frame,
+                audio=audio,
+                duration_sec=duration_sec,
+                params=params,
             )
 
     monkeypatch.setattr("jhalmo.worker.get_video_provider", lambda: _Recording())
@@ -175,7 +180,7 @@ async def test_a_refused_clip_refunds_all_eighty_credits(logged_in, db, monkeypa
     class _Refusing:
         name, model = "fake", "fake"
 
-        async def animate(self, *, image, motion_prompt, duration_sec, params):
+        async def animate(self, *, prompt, refs, first_frame, audio, duration_sec, params):
             raise ProviderRefusedError("No.")
 
     monkeypatch.setattr("jhalmo.worker.get_video_provider", lambda: _Refusing())
@@ -205,12 +210,17 @@ async def test_the_worker_reads_the_clip_row_not_the_live_shot(logged_in, db, mo
     class _Recording:
         name, model = "fake", "fake"
 
-        async def animate(self, *, image, motion_prompt, duration_sec, params):
-            seen.append(motion_prompt)
+        async def animate(self, *, prompt, refs, first_frame, audio, duration_sec, params):
+            seen.append(prompt)
             from jhalmo.providers.video.stub import StubVideoProvider
 
             return await StubVideoProvider().animate(
-                image=image, motion_prompt=motion_prompt, duration_sec=duration_sec, params=params
+                prompt=prompt,
+                refs=refs,
+                first_frame=first_frame,
+                audio=audio,
+                duration_sec=duration_sec,
+                params=params,
             )
 
     monkeypatch.setattr("jhalmo.worker.get_video_provider", lambda: _Recording())
