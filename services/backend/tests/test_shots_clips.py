@@ -289,3 +289,28 @@ async def test_prompt_quotes_the_line_and_names_the_speaker(logged_in, db, monke
         )
     ).scalar_one()
     assert f'{speaker.name} says: "{LINE}"' in provider.calls[0]["prompt"]
+
+
+async def test_a_blocked_line_is_refused_even_with_a_still(logged_in, db, monkeypatch):
+    """The spoken line and the action reach the model as text, so the prompt
+    is moderated whether or not a still exists."""
+    import jhalmo.shots.service as shots_service
+    from jhalmo.moderation.service import Verdict
+
+    project_id, _provider = await _setup(logged_in, db, monkeypatch)
+    shot = next(s for s in await _shots(logged_in, project_id) if s["character_ids"])
+    assert shot["still"] is not None
+    seen: list[str] = []
+
+    async def _blocked(db, project, text):
+        seen.append(text)
+        return Verdict(allowed=False, reason="Not this line.")
+
+    monkeypatch.setattr(shots_service, "check_and_record", _blocked)
+    before = await balance(db, await _user_id(db))
+
+    response = await logged_in.post(f"/projects/{project_id}/shots/{shot['id']}/clip")
+
+    assert response.status_code == 422
+    assert seen and shot["motion_prompt"] in seen[0]
+    assert await balance(db, await _user_id(db)) == before

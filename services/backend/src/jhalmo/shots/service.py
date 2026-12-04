@@ -503,9 +503,11 @@ async def request_clip(
     when an on-screen line the model needs has not been recorded: a clip
     made without either would drift or be voiced wrong, and still be billed.
 
-    With a still, no moderation call: the picture already passed the gate.
-    Without one, what the model reads is user-derived text no gate has seen
-    yet, and it is checked here, before the hold, like a still's would be.
+    The prompt is always moderated, before the hold, even with a still:
+    since M7 it carries the scene, the performance and the spoken line, and
+    the line and the action are user-derived text no earlier gate has seen.
+    A verdict is cached against the text (spec 4.5), so an unchanged prompt
+    is classified once.
     """
     project = await get_project(db, user_id, project_id)
     if project is None:
@@ -523,10 +525,9 @@ async def request_clip(
     ):
         raise MissingLine(shot.id)
 
-    if plan.still is None:
-        verdict = await check_and_record(db, project, plan.prompt)
-        if not verdict.allowed:
-            raise Blocked(verdict.reason or "This shot can't be used to generate a video.")
+    verdict = await check_and_record(db, project, plan.prompt)
+    if not verdict.allowed:
+        raise Blocked(verdict.reason or "This shot can't be used to generate a video.")
 
     # One clip row per shot, rewritten in place on regeneration -- the same
     # rule as one still per shot. Created before the job so target_id is
