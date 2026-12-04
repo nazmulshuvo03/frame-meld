@@ -39,10 +39,18 @@ class StorySave(BaseModel):
     if_content_hash: str | None = Field(default=None, min_length=64, max_length=64)
 
 
+class StoryExpand(BaseModel):
+    # A premise is a few sentences; the cap only stops a pasted novel.
+    premise: str = Field(min_length=1, max_length=4_000)
+    #: Required to overwrite a story that already has text (409 otherwise).
+    replace: bool = False
+
+
 class StoryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     text: str
+    premise: str
     content_hash: str
     updated_at: datetime
 

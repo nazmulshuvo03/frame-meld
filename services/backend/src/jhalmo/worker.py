@@ -30,6 +30,12 @@ from jhalmo.models.project import Project, Story
 from jhalmo.models.render import Render, RenderKind
 from jhalmo.models.script import ArtifactState, Shot
 from jhalmo.models.shots import AudioClip, ShotClip, ShotImage
+from jhalmo.projects.expansion import (
+    STORY_JSON_SCHEMA,
+    build_expand_messages,
+    expand_input_hash,
+    parse_expansion,
+)
 from jhalmo.providers.base import ProviderError, ProviderResponseError
 from jhalmo.providers.images.registry import get_image_provider
 from jhalmo.providers.music.registry import get_music_provider
@@ -54,6 +60,7 @@ from jhalmo.script.generation import (
     build_messages,
     parse_script,
 )
+from jhalmo.script.hashes import content_hash_for_story
 from jhalmo.shots.generation import (
     SHOT_CHARACTERS_JSON_SCHEMA,
     apply_shot_characters,
@@ -296,6 +303,76 @@ async def generate_characters(ctx: dict[str, Any], job_id: str) -> str:
     run_generate_characters."""
     async with SessionLocal() as db:
         outcome = await run_generate_characters(db, uuid.UUID(job_id))
+        attempts = (
+            await db.execute(select(Job.attempts).where(Job.id == uuid.UUID(job_id)))
+        ).scalar_one_or_none()
+        await db.commit()
+
+    if outcome.retryable:
+        raise Retry(defer=2 ** (attempts or 1))
+    return outcome.state.value
+
+
+async def run_expand_story(db: DbSession, job_id: uuid.UUID) -> JobOutcome:
+    """Write one Project's story from its premise (M7 Task 3)."""
+    job = await mark_running(db, job_id)
+    if job is None:
+        existing = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
+        state = JobState.CANCELLED if existing is None else existing.state
+        return JobOutcome(state, retryable=False)
+
+    story = (
+        await db.execute(select(Story).where(Story.project_id == job.project_id))
+    ).scalar_one_or_none()
+    if story is None:
+        await mark_failed(db, job, "This Project no longer exists.")
+        await _close_hold(db, job, succeeded=False)
+        return JobOutcome(JobState.FAILED, retryable=False)
+    if expand_input_hash(story.premise) != job.input_hash:
+        # The premise was changed after this job was queued; the newer
+        # request has its own job and its own hold.
+        await mark_failed(db, job, "The premise changed before this ran.")
+        await _close_hold(db, job, succeeded=False)
+        return JobOutcome(JobState.FAILED, retryable=False)
+
+    provider = get_llm_provider()
+    system, user = build_expand_messages(story.premise)
+    try:
+        result = await provider.complete(system=system, user=user, json_schema=STORY_JSON_SCHEMA)
+        text = parse_expansion(result.text or "")
+    except ProviderError as exc:
+        logger.warning("expand_story failed for job %s: %s", job.id, exc)
+        if exc.retryable and job.attempts < MAX_ATTEMPTS:
+            await mark_for_retry(db, job, str(exc))
+            return JobOutcome(JobState.QUEUED, retryable=True)
+        await mark_failed(db, job, str(exc))
+        await _close_hold(db, job, succeeded=False)
+        return JobOutcome(JobState.FAILED, retryable=False)
+    except Exception:
+        logger.exception("expand_story crashed for job %s", job.id)
+        await mark_failed(db, job, "Writing the story failed unexpectedly. Try again.")
+        await _close_hold(db, job, succeeded=False)
+        return JobOutcome(JobState.FAILED, retryable=False)
+
+    now = datetime.now(UTC)
+    story.text = text
+    story.content_hash = content_hash_for_story(text)
+    story.updated_at = now
+    await db.execute(update(Project).where(Project.id == job.project_id).values(updated_at=now))
+    await db.flush()
+    # The story is the root of the graph: the script goes stale, correctly.
+    await recompute_staleness(db, job.project_id)
+
+    job.cost_usd = result.cost_usd
+    await _close_hold(db, job, succeeded=True)
+    await mark_succeeded(db, job)
+    return JobOutcome(JobState.SUCCEEDED, retryable=False)
+
+
+async def expand_story(ctx: dict[str, Any], job_id: str) -> str:
+    """The arq task, the same shape as generate_characters."""
+    async with SessionLocal() as db:
+        outcome = await run_expand_story(db, uuid.UUID(job_id))
         attempts = (
             await db.execute(select(Job.attempts).where(Job.id == uuid.UUID(job_id)))
         ).scalar_one_or_none()
@@ -1121,6 +1198,7 @@ class WorkerSettings:
         render_preview,
         generate_shot_clip,
         render_final,
+        expand_story,
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     #: arq checks `job_try > max_tries` before executing, so this gates the

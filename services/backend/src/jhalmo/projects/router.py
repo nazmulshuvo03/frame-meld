@@ -5,13 +5,18 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 
 from jhalmo.auth.deps import CurrentUser
+from jhalmo.credits.service import InsufficientCredits
 from jhalmo.db import get_session
+from jhalmo.jobs.queue import Queue, get_queue
+from jhalmo.jobs.schemas import JobOut
+from jhalmo.moderation.service import Blocked
 from jhalmo.projects import service
 from jhalmo.projects.schemas import (
     ProjectCreate,
     ProjectDetail,
     ProjectOut,
     ProjectRename,
+    StoryExpand,
     StoryOut,
     StorySave,
 )
@@ -19,6 +24,9 @@ from jhalmo.projects.schemas import (
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 Db = Annotated[DbSession, Depends(get_session)]
+Jobs = Annotated[Queue, Depends(get_queue)]
+
+EXPAND_STORY_TASK = "expand_story"
 
 
 def _not_found() -> HTTPException:
@@ -90,3 +98,47 @@ async def save_story(project_id: uuid.UUID, payload: StorySave, user: CurrentUse
         raise _not_found()
     await db.commit()
     return story
+
+
+@router.post(
+    "/{project_id}/story/expand", status_code=status.HTTP_202_ACCEPTED, response_model=JobOut
+)
+async def expand_story(
+    project_id: uuid.UUID, payload: StoryExpand, user: CurrentUser, db: Db, jobs: Jobs
+):
+    try:
+        dispatch = await service.request_story_expansion(
+            db, user.id, project_id, payload.premise, payload.replace
+        )
+    except service.EmptyPremise:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Write a premise first: a few sentences about who and what.",
+        ) from None
+    except service.StoryNotEmpty:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This Project already has a story. Confirm to replace it.",
+        ) from None
+    except Blocked as exc:
+        # Committed: spec 4.5 records the flagged verdict (see cast/router.py).
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=exc.reason
+        ) from None
+    except InsufficientCredits as exc:
+        # Rolled back first, so the job row the refused hold left behind
+        # never reaches the database (see cast/router.py's _cannot_pay).
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=f"This costs {exc.required} credits and you have {exc.available}.",
+        ) from None
+    if dispatch is None:
+        raise _not_found()
+
+    # Committed before the push, or the worker could race to a missing row.
+    await db.commit()
+    if dispatch.enqueued:
+        await jobs.enqueue(EXPAND_STORY_TASK, dispatch.job.id)
+    return dispatch.job

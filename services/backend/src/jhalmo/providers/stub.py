@@ -74,8 +74,11 @@ class StubLLMProvider:
         # Which artifact was asked for. Branching on the schema's name
         # rather than on the system prompt because the name is the stable
         # contract -- the prompt is prose and gets reworded.
-        if json_schema.get("name") == "characters":
-            payload: dict[str, Any] = {"characters": self._characters(user)}
+        if json_schema.get("name") == "story":
+            # Deterministic, and it keeps every name the premise gives.
+            payload: dict[str, Any] = {"story": f"The full story.\n\n{user.strip()}"}
+        elif json_schema.get("name") == "characters":
+            payload = {"characters": self._characters(user)}
         elif json_schema.get("name") == "shot_characters":
             payload = {"shots": self._shot_characters(user)}
         else:

@@ -22,7 +22,13 @@ export type ProjectSummary = {
   updated_at: string;
 };
 
-export type Story = { text: string; content_hash: string; updated_at: string };
+export type Story = {
+  text: string;
+  /** The premise "Write the full story" last expanded into `text`, or "". */
+  premise: string;
+  content_hash: string;
+  updated_at: string;
+};
 
 export type ProjectDetail = ProjectSummary & { story: Story | null };
 
@@ -118,6 +124,13 @@ export const saveStory = (id: string, text: string, ifContentHash?: string) =>
     body: JSON.stringify(
       ifContentHash ? { text, if_content_hash: ifContentHash } : { text },
     ),
+  });
+
+/** 409 when the story already has text and `replace` is false. */
+export const expandStory = (id: string, premise: string, replace: boolean) =>
+  request<Job>(`/projects/${id}/story/expand`, {
+    method: "POST",
+    body: JSON.stringify({ premise, replace }),
   });
 
 export const CAMERA_ANGLES = ["wide", "medium", "close", "insert", "establishing"] as const;

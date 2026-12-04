@@ -82,6 +82,9 @@ class Story(Base):
         PgUUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), unique=True, index=True
     )
     text: Mapped[str] = mapped_column(Text, default="")
+    # The short premise "Write the full story" last expanded into `text`
+    # (M7). Kept, so the user can see and re-run what produced their story.
+    premise: Mapped[str] = mapped_column(Text, default="", server_default="")
     # Renamed from input_hash in M2. A story has no generation behind it —
     # the user wrote it — so what this holds has always been a hash of the
     # row's own content. See the spec's §4.1 correction blockquote.

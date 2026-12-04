@@ -38,6 +38,9 @@ PRICING_VERSION = 1
 #: markup the image actions carry. Unlike a Preview it is charged,
 #: because it is the deliverable rather than the gate in front of it.
 #:
+#: expand_story: one LLM call writing up to ~1,500 words, the same order
+#: of magnitude as the cast extraction, so the same price.
+#:
 #: render_preview is deliberately absent (M5-D7). Spec 4.2 and 9 both make
 #: Preview free, because it is the approval gate that makes a $6 Final
 #: render humane -- charging for it would defeat what it is for. Its abuse
@@ -52,6 +55,7 @@ QUOTES: dict[JobKind, int] = {
     JobKind.GENERATE_MUSIC: 24,
     JobKind.GENERATE_SHOT_CLIP: 80,
     JobKind.RENDER_FINAL: 60,
+    JobKind.EXPAND_STORY: 5,
 }
 
 

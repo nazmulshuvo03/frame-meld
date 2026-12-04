@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { QuoteButton } from "@/components/QuoteButton";
 import { Notice, Stage } from "@/components/studio/Stage";
 import { timecode } from "@/components/studio/stages";
 import { ApiError, saveStory, type ProjectDetail, type Story } from "@/lib/api";
@@ -14,19 +15,33 @@ const STATUS_TEXT: Record<SaveStatus, string> = {
   error: "Couldn't save — check your connection",
 };
 
+/** "Write the full story": expand a premise with AI (M7). */
+export type StoryWriter = {
+  credits: number;
+  balance: number | null;
+  /** Any studio job is running; only one runs at a time. */
+  busy: boolean;
+  /** The running job is this one. */
+  writing: boolean;
+  write: (premise: string, replace: boolean) => void;
+};
+
 export function StoryStage({
   projectId,
   project,
   onSaved,
+  writer,
 }: {
   projectId: string;
   project: ProjectDetail;
   /** Told what the server confirmed, so the caller's copy of the Project
    *  follows the editor. */
   onSaved?: (story: Story) => void;
+  writer?: StoryWriter;
 }) {
   const [text, setText] = useState(project.story?.text ?? "");
   const [conflict, setConflict] = useState(false);
+  const [premise, setPremise] = useState(project.story?.premise ?? "");
 
   // The hash the server last confirmed. A ref, not state: changing it must
   // not re-render, and onSave must see the newest value rather than one
@@ -71,6 +86,31 @@ export function StoryStage({
     },
     [projectId],
   );
+
+  // Set when this editor asked for an expansion. The refetch that follows
+  // the job is then the one time the server's text replaces the editor's:
+  // the user asked for exactly that, and typed nothing meanwhile (the
+  // textarea is locked while the job runs).
+  const expectingRef = useRef(false);
+  const serverText = project.story?.text;
+  const serverHash = project.story?.content_hash;
+  useEffect(() => {
+    if (!expectingRef.current || serverText === undefined) return;
+    if (serverHash === contentHashRef.current) return;
+    expectingRef.current = false;
+    contentHashRef.current = serverHash;
+    setText(serverText);
+  }, [serverText, serverHash]);
+
+  const onWrite = () => {
+    if (!writer) return;
+    const replace = text.trim() !== "";
+    if (replace && !window.confirm("Replace your story? The text you wrote will be overwritten.")) {
+      return;
+    }
+    expectingRef.current = true;
+    writer.write(premise.trim(), replace);
+  };
 
   const { status } = useAutosave({ value: text, onSave, delayMs: 800, enabled: true });
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
@@ -121,11 +161,43 @@ export function StoryStage({
         ) : null
       }
     >
+      {writer && (
+        <details className="mb-6 border border-subtle bg-sheet" open={!text.trim()}>
+          <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+            Write the full story
+          </summary>
+          <div className="flex flex-col gap-3 px-4 pb-4">
+            <label className="flex flex-col gap-1">
+              <span className="label">
+                Premise · a few sentences about who and what. Names you give are kept.
+              </span>
+              <textarea
+                value={premise}
+                onChange={(e) => setPremise(e.target.value)}
+                disabled={writer.busy}
+                rows={3}
+                maxLength={4000}
+                placeholder="A lighthouse keeper named Ada finds a stranger washed up on her rocks…"
+                className="block w-full resize-y border border-subtle px-3 py-2 outline-none focus-visible:border-edge-focus"
+              />
+            </label>
+            <QuoteButton
+              credits={writer.credits}
+              balance={writer.balance}
+              busy={writer.busy}
+              busyLabel={writer.writing ? "Writing…" : "Queued…"}
+              label="Write the full story"
+              disabled={!premise.trim()}
+              onClick={onWrite}
+            />
+          </div>
+        </details>
+      )}
       <div className="blueprint bg-sheet focus-within:border-edge-focus">
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
-          disabled={conflict}
+          disabled={conflict || (writer?.writing ?? false)}
           aria-label="Story"
           placeholder="Elena climbed the lighthouse stairs at dusk…"
           className="block min-h-[calc(100vh-340px)] w-full resize-y px-10 py-8 text-[17px] leading-[1.75] outline-none focus-visible:outline-none disabled:text-muted"

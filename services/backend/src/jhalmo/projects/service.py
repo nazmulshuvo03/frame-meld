@@ -5,7 +5,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession as DbSession
 from sqlalchemy.orm import selectinload
 
+from jhalmo.credits.pricing import quote_for
+from jhalmo.credits.service import hold
+from jhalmo.jobs.service import JobDispatch, ensure_job
+from jhalmo.models.job import JobKind
 from jhalmo.models.project import Project, Story
+from jhalmo.moderation.service import Blocked, check_and_record
+from jhalmo.projects.expansion import expand_input_hash
 from jhalmo.script.hashes import content_hash_for_story
 from jhalmo.staleness import recompute_staleness
 
@@ -127,3 +133,61 @@ async def save_story(
     # the router so no future caller can forget.
     await recompute_staleness(db, project_id)
     return story
+
+
+class StoryNotEmpty(Exception):
+    """Expanding a premise would overwrite a story the user already has, and
+    they did not say to replace it (M7 Review Focus 4)."""
+
+
+class EmptyPremise(Exception):
+    """Nothing to expand. Refused before the hold, like cast's EmptyStory."""
+
+
+async def request_story_expansion(
+    db: DbSession, user_id: uuid.UUID, project_id: uuid.UUID, premise: str, replace: bool
+) -> JobDispatch | None:
+    """Queue "write the full story from this premise".
+
+    The premise is written to the story row now, and the worker expands
+    whatever the row holds -- but only if it still hashes to the job's input,
+    so a premise changed while the job was queued never lands under the
+    wrong job's hold.
+    """
+    project = await get_project(db, user_id, project_id)
+    if project is None or project.story is None:
+        return None
+    story = project.story
+    premise = premise.strip()
+    if not premise:
+        raise EmptyPremise
+    if story.text.strip() and not replace:
+        raise StoryNotEmpty
+
+    # Before ensure_job and the hold (spec 4.5), as request_extraction does.
+    verdict = await check_and_record(db, project, premise)
+    if not verdict.allowed:
+        raise Blocked(verdict.reason or "This premise can't be used to write a story.")
+
+    story.premise = premise
+    dispatch = await ensure_job(
+        db,
+        project_id=project_id,
+        kind=JobKind.EXPAND_STORY,
+        target_table="stories",
+        target_id=story.id,
+        input_hash=expand_input_hash(premise),
+    )
+    if dispatch.enqueued:
+        credits = quote_for(JobKind.EXPAND_STORY)
+        await hold(
+            db,
+            user_id=user_id,
+            job_id=dispatch.job.id,
+            project_id=project_id,
+            credits=credits,
+            description="story expansion",
+        )
+        dispatch.job.credits_held = credits
+    await db.flush()
+    return dispatch

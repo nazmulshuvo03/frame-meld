@@ -33,6 +33,8 @@ class JobKind(enum.StrEnum):
     RENDER_PREVIEW = "render_preview"
     GENERATE_SHOT_CLIP = "generate_shot_clip"
     RENDER_FINAL = "render_final"
+    #: M7: write the full story from a premise. Another ALTER, like M4-D1's.
+    EXPAND_STORY = "expand_story"
 
 
 class JobState(enum.StrEnum):

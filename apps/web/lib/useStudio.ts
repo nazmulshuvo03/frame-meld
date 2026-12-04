@@ -10,6 +10,7 @@ import {
   generateSheet,
   generateSpeech,
   generateStill,
+  expandStory,
   generateScript,
   getBalance,
   getCast,
@@ -44,6 +45,7 @@ const FALLBACK_QUOTES: Record<string, number> = {
   generate_music: 24,
   generate_shot_clip: 80,
   render_final: 60,
+  expand_story: 5,
 };
 
 export type Studio = ReturnType<typeof useStudio>;
@@ -329,6 +331,8 @@ export function useStudio(id: string) {
 
     // The actions, named for what the user is doing rather than for the
     // endpoint underneath.
+    writeStory: (premise: string, replace: boolean) =>
+      void start(() => expandStory(id, premise, replace)),
     writeScript: () => void start(() => generateScript(id)),
     findCast: () => void start(() => generateCast(id)),
     drawSheet: (characterId: string) => void start(() => generateSheet(id, characterId)),
