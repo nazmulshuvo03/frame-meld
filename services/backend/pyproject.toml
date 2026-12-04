@@ -4,6 +4,10 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
+    # fastapi 0.165's built-in telemetry calls the pre-1.46 opentelemetry logs
+    # API; with 1.46 every request fails with "get_logger() takes 1 positional
+    # argument". Lift once fastapi catches up.
+    "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.32",
     "sqlalchemy[asyncio]>=2.0.36",
     "asyncpg>=0.30",
